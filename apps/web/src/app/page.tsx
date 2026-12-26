@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { HealthResponseSchema, type HealthResponse } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -73,16 +74,21 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-background px-4 py-12 text-foreground">
       <div className="mx-auto max-w-2xl space-y-6">
-        <header className="space-y-2">
-          <div className="flex items-center gap-2">
-            <Badge variant="secondary">Phase 0 — Foundations</Badge>
-            <Badge variant="outline">Pakistan (PKR / Asia/Karachi)</Badge>
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">Phase 1 — Auth & RBAC</Badge>
+              <Badge variant="outline">Pakistan (PKR / Asia/Karachi)</Badge>
+            </div>
+            <h1 className="text-3xl font-bold tracking-tight">EduManage SMS</h1>
+            <p className="text-muted-foreground">
+              Multi-tenant K-12 School Management System — live infrastructure
+              health check.
+            </p>
           </div>
-          <h1 className="text-3xl font-bold tracking-tight">EduManage SMS</h1>
-          <p className="text-muted-foreground">
-            Multi-tenant K-12 School Management System — live infrastructure
-            health check.
-          </p>
+          <Link href="/login">
+            <Button>Sign In</Button>
+          </Link>
         </header>
 
         <Card>

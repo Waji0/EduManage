@@ -17,7 +17,8 @@
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f",
     "db:migrate": "pnpm --filter api exec prisma migrate dev",
-    "db:generate": "pnpm --filter api exec prisma generate"
+    "db:generate": "pnpm --filter api exec prisma generate",
+    "db:seed": "pnpm --filter api exec prisma db seed"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
@@ -25,7 +26,8 @@
   "pnpm": {
     "onlyBuiltDependencies": [
       "@prisma/engines",
-      "prisma"
+      "prisma",
+      "argon2"
     ]
   }
 }

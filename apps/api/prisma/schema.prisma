@@ -7,6 +7,19 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  ADMIN
+  TEACHER
+  ACCOUNTANT
+  PARENT
+}
+
+enum GuardianshipStatus {
+  PENDING
+  VERIFIED
+  REVOKED
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -15,4 +28,122 @@ model School {
   timezone  String   @default("Asia/Karachi")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  users           User[]
+  refreshSessions RefreshSession[]
+  students        Student[]
+  guardianships   Guardianship[]
+  auditLogs       AuditLog[]
+}
+
+model User {
+  id                  String    @id @default(uuid())
+  schoolId            String
+  role                Role
+  fullName            String
+  email               String?
+  phone               String?
+  passwordHash        String?
+  totpSecret          String?
+  totpEnabled         Boolean   @default(false)
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
+  isActive            Boolean   @default(true)
+  consentAcceptedAt   DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  school                School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  refreshSessions       RefreshSession[]
+  guardianshipsAsParent Guardianship[]   @relation("ParentGuardianships")
+  verifiedGuardianships Guardianship[]   @relation("VerifiedByAdmin")
+  revokedGuardianships  Guardianship[]   @relation("RevokedByAdmin")
+  auditLogs             AuditLog[]       @relation("ActorAuditLogs")
+
+  @@unique([schoolId, email])
+  @@unique([schoolId, phone])
+  @@index([schoolId, role])
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid())
+  schoolId  String
+  userId    String
+  familyId  String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, userId])
+  @@index([familyId])
+}
+
+model Student {
+  id          String   @id @default(uuid())
+  schoolId    String
+  admissionNo String
+  fullName    String
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school        School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  guardianships Guardianship[]
+
+  @@unique([schoolId, admissionNo])
+  @@index([schoolId, status])
+}
+
+model Guardianship {
+  id                String             @id @default(uuid())
+  schoolId          String
+  parentUserId      String
+  studentId         String
+  relation          String             @default("GUARDIAN")
+  status            GuardianshipStatus @default(PENDING)
+  verifiedById      String?
+  verifiedAt        DateTime?
+  revokedById       String?
+  revokedAt         DateTime?
+  consentRecordedAt DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  school     School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  parent     User    @relation("ParentGuardianships", fields: [parentUserId], references: [id], onDelete: Cascade)
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  verifiedBy User?   @relation("VerifiedByAdmin", fields: [verifiedById], references: [id], onDelete: SetNull)
+  revokedBy  User?   @relation("RevokedByAdmin", fields: [revokedById], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, parentUserId, studentId])
+  @@index([schoolId, status])
+  @@index([schoolId, parentUserId, status])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  schoolId    String
+  actorUserId String?
+  actorRole   Role?
+  action      String
+  entityType  String
+  entityId    String?
+  before      Json?
+  after       Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("ActorAuditLogs", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([schoolId, entityType, entityId])
+  @@index([schoolId, action])
 }
