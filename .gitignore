@@ -12,6 +12,7 @@ coverage/
 
 # Prisma generated client
 apps/api/src/generated/
+apps/api/.private-storage/
 
 # Environment variables
 .env

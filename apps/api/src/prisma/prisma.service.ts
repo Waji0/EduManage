@@ -8,6 +8,15 @@ const TENANT_MODELS = new Set([
   'Student',
   'Guardianship',
   'AuditLog',
+  'AcademicYear',
+  'SchoolCalendarEvent',
+  'ClassSection',
+  'Subject',
+  'StaffProfile',
+  'TeacherAssignment',
+  'AdmissionApplication',
+  'StudentEnrollment',
+  'StudentDocument',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

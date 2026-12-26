@@ -12,7 +12,7 @@ const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 
 async function main(): Promise<void> {
-  console.log('Seeding EduManage Phase 1 demo data...');
+  console.log('Seeding EduManage Phase 1 + Phase 2 demo data...');
 
   const adminHash = await argon2.hash('Admin@12345!', { type: argon2.argon2id });
   const accountantHash = await argon2.hash('Accountant@12345!', {
@@ -52,7 +52,7 @@ async function main(): Promise<void> {
     },
   });
 
-  await prisma.user.upsert({
+  const demoAccountant = await prisma.user.upsert({
     where: {
       schoolId_email: {
         schoolId: demoSchool.id,
@@ -70,7 +70,7 @@ async function main(): Promise<void> {
     },
   });
 
-  await prisma.user.upsert({
+  const demoTeacher = await prisma.user.upsert({
     where: {
       schoolId_email: {
         schoolId: demoSchool.id,
@@ -85,6 +85,33 @@ async function main(): Promise<void> {
       email: 'teacher@demo.edu.pk',
       passwordHash: teacherHash,
       totpEnabled: false,
+    },
+  });
+
+  // Staff Profiles
+  await prisma.staffProfile.upsert({
+    where: { userId: demoTeacher.id },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      userId: demoTeacher.id,
+      employeeCode: 'EMP-001',
+      designation: 'Senior Class Teacher',
+      qualification: 'M.Sc Mathematics, B.Ed',
+      phone: '+923005556666',
+    },
+  });
+
+  await prisma.staffProfile.upsert({
+    where: { userId: demoAccountant.id },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      userId: demoAccountant.id,
+      employeeCode: 'EMP-002',
+      designation: 'School Accountant',
+      qualification: 'ACCA Part-Qualified',
+      phone: '+923007778888',
     },
   });
 
@@ -122,6 +149,177 @@ async function main(): Promise<void> {
     },
   });
 
+  // Phase 2: Academic Year, Holidays, Classes, Subjects
+  const academicYear = await prisma.academicYear.upsert({
+    where: {
+      schoolId_name: {
+        schoolId: demoSchool.id,
+        name: '2026-2027',
+      },
+    },
+    update: { isCurrent: true },
+    create: {
+      schoolId: demoSchool.id,
+      name: '2026-2027',
+      startDate: new Date('2026-08-01'),
+      endDate: new Date('2027-05-31'),
+      isCurrent: true,
+    },
+  });
+
+  await prisma.schoolCalendarEvent.upsert({
+    where: {
+      schoolId_academicYearId_date: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        date: new Date('2026-08-14'),
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      academicYearId: academicYear.id,
+      date: new Date('2026-08-14'),
+      title: 'Independence Day (Pakistan)',
+      type: 'HOLIDAY',
+      isNonWorkingDay: true,
+    },
+  });
+
+  await prisma.schoolCalendarEvent.upsert({
+    where: {
+      schoolId_academicYearId_date: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        date: new Date('2027-03-23'),
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      academicYearId: academicYear.id,
+      date: new Date('2027-03-23'),
+      title: 'Pakistan Day',
+      type: 'HOLIDAY',
+      isNonWorkingDay: true,
+    },
+  });
+
+  const grade5A = await prisma.classSection.upsert({
+    where: {
+      schoolId_academicYearId_gradeName_sectionName: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        gradeName: 'Grade 5',
+        sectionName: 'A',
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      academicYearId: academicYear.id,
+      gradeName: 'Grade 5',
+      sectionName: 'A',
+      capacity: 35,
+      roomNumber: 'Room 101',
+    },
+  });
+
+  const grade5B = await prisma.classSection.upsert({
+    where: {
+      schoolId_academicYearId_gradeName_sectionName: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        gradeName: 'Grade 5',
+        sectionName: 'B',
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      academicYearId: academicYear.id,
+      gradeName: 'Grade 5',
+      sectionName: 'B',
+      capacity: 35,
+      roomNumber: 'Room 102',
+    },
+  });
+
+  const subjects = [
+    { code: 'MATH', name: 'Mathematics', isElective: false, isCoScholastic: false },
+    { code: 'ENG', name: 'English', isElective: false, isCoScholastic: false },
+    { code: 'SCI', name: 'General Science', isElective: false, isCoScholastic: false },
+    { code: 'URDU', name: 'Urdu', isElective: false, isCoScholastic: false },
+    { code: 'CS', name: 'Computer Science', isElective: true, isCoScholastic: false },
+    { code: 'ART', name: 'Art & Craft', isElective: false, isCoScholastic: true },
+  ];
+
+  const subjectMap = new Map<string, string>();
+  for (const subj of subjects) {
+    const created = await prisma.subject.upsert({
+      where: {
+        schoolId_code: {
+          schoolId: demoSchool.id,
+          code: subj.code,
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        ...subj,
+      },
+    });
+    subjectMap.set(subj.code, created.id);
+  }
+
+  // Teacher Assignments (Class Teacher + Subject Teacher)
+  const existingClassTeacher = await prisma.teacherAssignment.findFirst({
+    where: {
+      schoolId: demoSchool.id,
+      academicYearId: academicYear.id,
+      classSectionId: grade5A.id,
+      assignmentRole: 'CLASS_TEACHER',
+    },
+  });
+  if (!existingClassTeacher) {
+    await prisma.teacherAssignment.create({
+      data: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        teacherUserId: demoTeacher.id,
+        classSectionId: grade5A.id,
+        assignmentRole: 'CLASS_TEACHER',
+      },
+    });
+  }
+
+  const mathId = subjectMap.get('MATH');
+  if (mathId) {
+    const existingMathTeacher = await prisma.teacherAssignment.findFirst({
+      where: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        teacherUserId: demoTeacher.id,
+        classSectionId: grade5A.id,
+        subjectId: mathId,
+        assignmentRole: 'SUBJECT_TEACHER',
+      },
+    });
+    if (!existingMathTeacher) {
+      await prisma.teacherAssignment.create({
+        data: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          teacherUserId: demoTeacher.id,
+          classSectionId: grade5A.id,
+          subjectId: mathId,
+          assignmentRole: 'SUBJECT_TEACHER',
+        },
+      });
+    }
+  }
+
+  // Students with SIS Profile fields
   const student1 = await prisma.student.upsert({
     where: {
       schoolId_admissionNo: {
@@ -129,11 +327,40 @@ async function main(): Promise<void> {
         admissionNo: 'ADM-001',
       },
     },
-    update: {},
+    update: {
+      medicalFlags: 'Peanut Allergy (carry EpiPen)',
+      gender: 'MALE',
+      bloodGroup: 'B+',
+      emergencyContacts: [
+        { name: 'Tariq Khan', relation: 'Father', phone: '+923001112222' },
+      ],
+      authorizedPickups: [
+        {
+          name: 'Tariq Khan',
+          relation: 'Father',
+          phone: '+923001112222',
+          cnicLast4: '4821',
+        },
+      ],
+    },
     create: {
       schoolId: demoSchool.id,
       admissionNo: 'ADM-001',
       fullName: 'Aarav Khan',
+      gender: 'MALE',
+      bloodGroup: 'B+',
+      medicalFlags: 'Peanut Allergy (carry EpiPen)',
+      emergencyContacts: [
+        { name: 'Tariq Khan', relation: 'Father', phone: '+923001112222' },
+      ],
+      authorizedPickups: [
+        {
+          name: 'Tariq Khan',
+          relation: 'Father',
+          phone: '+923001112222',
+          cnicLast4: '4821',
+        },
+      ],
       status: 'ACTIVE',
     },
   });
@@ -145,11 +372,13 @@ async function main(): Promise<void> {
         admissionNo: 'ADM-002',
       },
     },
-    update: {},
+    update: { gender: 'FEMALE', bloodGroup: 'O+' },
     create: {
       schoolId: demoSchool.id,
       admissionNo: 'ADM-002',
       fullName: 'Zoya Ahmed',
+      gender: 'FEMALE',
+      bloodGroup: 'O+',
       status: 'ACTIVE',
     },
   });
@@ -161,16 +390,101 @@ async function main(): Promise<void> {
         admissionNo: 'ADM-003',
       },
     },
-    update: {},
+    update: { gender: 'FEMALE', bloodGroup: 'A+' },
     create: {
       schoolId: demoSchool.id,
       admissionNo: 'ADM-003',
       fullName: 'Hina Khan',
+      gender: 'FEMALE',
+      bloodGroup: 'A+',
       status: 'ACTIVE',
     },
   });
 
-  // Verified guardianship: Parent 1 -> Student 1
+  // Immutable StudentEnrollments for 2026-2027
+  await prisma.studentEnrollment.upsert({
+    where: {
+      schoolId_studentId_academicYearId: {
+        schoolId: demoSchool.id,
+        studentId: student1.id,
+        academicYearId: academicYear.id,
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      studentId: student1.id,
+      academicYearId: academicYear.id,
+      classSectionId: grade5A.id,
+      rollNumber: 1,
+      status: 'ENROLLED',
+    },
+  });
+
+  await prisma.studentEnrollment.upsert({
+    where: {
+      schoolId_studentId_academicYearId: {
+        schoolId: demoSchool.id,
+        studentId: student2.id,
+        academicYearId: academicYear.id,
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      studentId: student2.id,
+      academicYearId: academicYear.id,
+      classSectionId: grade5A.id,
+      rollNumber: 2,
+      status: 'ENROLLED',
+    },
+  });
+
+  await prisma.studentEnrollment.upsert({
+    where: {
+      schoolId_studentId_academicYearId: {
+        schoolId: demoSchool.id,
+        studentId: student3.id,
+        academicYearId: academicYear.id,
+      },
+    },
+    update: {},
+    create: {
+      schoolId: demoSchool.id,
+      studentId: student3.id,
+      academicYearId: academicYear.id,
+      classSectionId: grade5B.id,
+      rollNumber: 1,
+      status: 'ENROLLED',
+    },
+  });
+
+  // Sample Admission Application (APPLIED — ready for Admin enrollment test)
+  const existingApp = await prisma.admissionApplication.findFirst({
+    where: {
+      schoolId: demoSchool.id,
+      applicantName: 'Hamza Raza',
+    },
+  });
+  if (!existingApp) {
+    await prisma.admissionApplication.create({
+      data: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        targetClassSectionId: grade5A.id,
+        applicantName: 'Hamza Raza',
+        gender: 'MALE',
+        guardianName: 'Salman Raza',
+        guardianPhone: '+923009998877',
+        guardianRelation: 'FATHER',
+        previousSchool: 'Lahore Grammar Prep',
+        status: 'VERIFIED',
+        notes: 'B-Form and transfer certificate verified at front desk.',
+      },
+    });
+  }
+
+  // Guardianships
   await prisma.guardianship.upsert({
     where: {
       schoolId_parentUserId_studentId: {
@@ -192,7 +506,6 @@ async function main(): Promise<void> {
     },
   });
 
-  // Pending guardianship: Parent 1 -> Student 3 (for Admin verification testing)
   await prisma.guardianship.upsert({
     where: {
       schoolId_parentUserId_studentId: {
@@ -211,7 +524,6 @@ async function main(): Promise<void> {
     },
   });
 
-  // Verified guardianship: Parent 2 -> Student 2
   await prisma.guardianship.upsert({
     where: {
       schoolId_parentUserId_studentId: {
@@ -279,14 +591,7 @@ async function main(): Promise<void> {
     },
   });
 
-  console.log('Seed completed cleanly:');
-  console.log('  School 1: DEMO-PK (Beacon Crescent School)');
-  console.log('    ADMIN:      admin@demo.edu.pk / Admin@12345!');
-  console.log('    ACCOUNTANT: accountant@demo.edu.pk / Accountant@12345!');
-  console.log('    TEACHER:    teacher@demo.edu.pk / Teacher@12345!');
-  console.log('    PARENT 1:   +923001112222 (Verified: ADM-001, Pending: ADM-003)');
-  console.log('    PARENT 2:   +923003334444 (Verified: ADM-002)');
-  console.log('  School 2: RIVAL-PK (Crescent Valley Academy)');
+  console.log('Seed completed cleanly (Phase 1 + Phase 2 data ready).');
 }
 
 main()

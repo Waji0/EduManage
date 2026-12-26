@@ -99,3 +99,26 @@ export async function apiFetch<T>(
 
   return (await response.json()) as T;
 }
+
+export async function apiUpload<T>(path: string, formData: FormData): Promise<T> {
+  const send = (token: string | null) =>
+    fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: formData,
+    });
+
+  let response = await send(inMemoryAccessToken);
+  if (response.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      response = await send(refreshed.accessToken);
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorMessage(response));
+  }
+  return (await response.json()) as T;
+}

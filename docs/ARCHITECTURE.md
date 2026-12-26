@@ -78,3 +78,4 @@ flowchart LR
 
 - [Phase 0 — Foundations & CI](./phases/phase-0-foundations.md) ✅ Complete
 - [Phase 1 — Auth, RBAC, Guardianships, Tenant Scoping & Audit Log](./phases/phase-1-auth-rbac-audit.md) ✅ Complete
+- [Phase 2 — School Setup, Academic Calendar & SIS](./phases/phase-2-school-setup-sis.md) ✅ Complete

@@ -10,6 +10,44 @@ export type Role = z.infer<typeof RoleSchema>;
 export const GuardianshipStatusSchema = z.enum(['PENDING', 'VERIFIED', 'REVOKED']);
 export type GuardianshipStatus = z.infer<typeof GuardianshipStatusSchema>;
 
+export const CalendarEventTypeSchema = z.enum([
+  'HOLIDAY',
+  'HALF_DAY',
+  'EXAM_DAY',
+  'EVENT',
+]);
+export type CalendarEventType = z.infer<typeof CalendarEventTypeSchema>;
+
+export const AssignmentRoleSchema = z.enum(['CLASS_TEACHER', 'SUBJECT_TEACHER']);
+export type AssignmentRole = z.infer<typeof AssignmentRoleSchema>;
+
+export const StudentStatusSchema = z.enum([
+  'ACTIVE',
+  'TRANSFERRED',
+  'WITHDRAWN',
+  'GRADUATED',
+  'SUSPENDED',
+]);
+export type StudentStatus = z.infer<typeof StudentStatusSchema>;
+
+export const AdmissionStatusSchema = z.enum([
+  'ENQUIRY',
+  'APPLIED',
+  'VERIFIED',
+  'ENROLLED',
+  'REJECTED',
+]);
+export type AdmissionStatus = z.infer<typeof AdmissionStatusSchema>;
+
+export const EnrollmentStatusSchema = z.enum([
+  'ENROLLED',
+  'PROMOTED',
+  'DETAINED',
+  'TRANSFERRED_OUT',
+  'WITHDRAWN',
+]);
+export type EnrollmentStatus = z.infer<typeof EnrollmentStatusSchema>;
+
 /**
  * Default regional constants for Pakistan-first deployment
  */
@@ -29,7 +67,7 @@ export const HealthResponseSchema = z.object({
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 /**
- * Auth request schemas
+ * Phase 1: Auth & Guardianship request schemas
  */
 export const StaffLoginSchema = z.object({
   schoolCode: z.string().trim().min(2).max(32),
@@ -69,9 +107,6 @@ export const ParentOtpVerifySchema = z.object({
 });
 export type ParentOtpVerifyInput = z.infer<typeof ParentOtpVerifySchema>;
 
-/**
- * Guardianship & Parent Recovery schemas
- */
 export const CreateGuardianshipSchema = z.object({
   parentUserId: z.string().uuid().optional(),
   studentId: z.string().uuid(),
@@ -87,6 +122,167 @@ export const RecoverParentPhoneSchema = z.object({
   reason: z.string().trim().min(5).max(300),
 });
 export type RecoverParentPhoneInput = z.infer<typeof RecoverParentPhoneSchema>;
+
+/**
+ * Phase 2: School Setup & Calendar schemas
+ */
+export const CreateAcademicYearSchema = z.object({
+  name: z.string().trim().min(4).max(32),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  isCurrent: z.boolean().optional().default(false),
+});
+export type CreateAcademicYearInput = z.infer<typeof CreateAcademicYearSchema>;
+
+export const CreateCalendarEventSchema = z.object({
+  academicYearId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  title: z.string().trim().min(2).max(120),
+  type: CalendarEventTypeSchema.default('HOLIDAY'),
+  isNonWorkingDay: z.boolean().optional().default(true),
+});
+export type CreateCalendarEventInput = z.infer<typeof CreateCalendarEventSchema>;
+
+export const CreateClassSectionSchema = z.object({
+  academicYearId: z.string().uuid(),
+  gradeName: z.string().trim().min(1).max(40),
+  sectionName: z.string().trim().min(1).max(20),
+  capacity: z.coerce.number().int().min(1).max(200).default(35),
+  roomNumber: z.string().trim().max(30).optional(),
+});
+export type CreateClassSectionInput = z.infer<typeof CreateClassSectionSchema>;
+
+export const CreateSubjectSchema = z.object({
+  code: z.string().trim().min(2).max(16).toUpperCase(),
+  name: z.string().trim().min(2).max(80),
+  isElective: z.boolean().optional().default(false),
+  isCoScholastic: z.boolean().optional().default(false),
+});
+export type CreateSubjectInput = z.infer<typeof CreateSubjectSchema>;
+
+export const CreateStaffSchema = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.string().trim().email(),
+  password: z.string().min(8).max(128),
+  role: z.enum(['ADMIN', 'TEACHER', 'ACCOUNTANT']).default('TEACHER'),
+  employeeCode: z.string().trim().min(2).max(32),
+  designation: z.string().trim().min(2).max(80),
+  qualification: z.string().trim().max(120).optional(),
+  phone: z
+    .string()
+    .trim()
+    .regex(PAKISTAN_PHONE_REGEX, 'Phone must be in +92XXXXXXXXXX format')
+    .optional(),
+});
+export type CreateStaffInput = z.infer<typeof CreateStaffSchema>;
+
+export const CreateTeacherAssignmentSchema = z.object({
+  academicYearId: z.string().uuid(),
+  teacherUserId: z.string().uuid(),
+  classSectionId: z.string().uuid(),
+  assignmentRole: AssignmentRoleSchema,
+  subjectId: z.string().uuid().optional().nullable(),
+});
+export type CreateTeacherAssignmentInput = z.infer<
+  typeof CreateTeacherAssignmentSchema
+>;
+
+/**
+ * Phase 2: SIS, Admissions, Student Profile & CSV Import schemas
+ */
+export const EmergencyContactSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  relation: z.string().trim().min(2).max(40),
+  phone: z.string().trim().min(7).max(20),
+});
+export type EmergencyContact = z.infer<typeof EmergencyContactSchema>;
+
+export const AuthorizedPickupSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  relation: z.string().trim().min(2).max(40),
+  phone: z.string().trim().min(7).max(20),
+  cnicLast4: z.string().trim().max(4).optional(),
+});
+export type AuthorizedPickup = z.infer<typeof AuthorizedPickupSchema>;
+
+export const CreateAdmissionSchema = z.object({
+  academicYearId: z.string().uuid(),
+  targetClassSectionId: z.string().uuid().optional().nullable(),
+  applicantName: z.string().trim().min(2).max(100),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional().nullable(),
+  guardianName: z.string().trim().min(2).max(100),
+  guardianPhone: z
+    .string()
+    .trim()
+    .regex(PAKISTAN_PHONE_REGEX, 'Phone must be in +92XXXXXXXXXX format'),
+  guardianRelation: z.enum(['FATHER', 'MOTHER', 'GUARDIAN']).default('FATHER'),
+  previousSchool: z.string().trim().max(120).optional().nullable(),
+  notes: z.string().trim().max(500).optional().nullable(),
+});
+export type CreateAdmissionInput = z.infer<typeof CreateAdmissionSchema>;
+
+export const UpdateAdmissionStatusSchema = z.object({
+  status: AdmissionStatusSchema,
+  notes: z.string().trim().max(500).optional(),
+});
+export type UpdateAdmissionStatusInput = z.infer<
+  typeof UpdateAdmissionStatusSchema
+>;
+
+export const EnrollAdmissionSchema = z.object({
+  classSectionId: z.string().uuid(),
+  admissionNo: z.string().trim().min(3).max(32).optional(),
+});
+export type EnrollAdmissionInput = z.infer<typeof EnrollAdmissionSchema>;
+
+export const UpdateStudentProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional().nullable(),
+  bloodGroup: z.string().trim().max(8).optional().nullable(),
+  address: z.string().trim().max(300).optional().nullable(),
+  medicalFlags: z.string().trim().max(300).optional().nullable(),
+  emergencyContacts: z.array(EmergencyContactSchema).max(5).optional(),
+  authorizedPickups: z.array(AuthorizedPickupSchema).max(5).optional(),
+  status: StudentStatusSchema.optional(),
+});
+export type UpdateStudentProfileInput = z.infer<
+  typeof UpdateStudentProfileSchema
+>;
+
+export const EnrollStudentSchema = z.object({
+  academicYearId: z.string().uuid(),
+  classSectionId: z.string().uuid(),
+});
+export type EnrollStudentInput = z.infer<typeof EnrollStudentSchema>;
+
+export const CsvStudentRowSchema = z.object({
+  admissionNo: z.string().trim().min(2).max(32),
+  fullName: z.string().trim().min(2).max(100),
+  gradeName: z.string().trim().min(1).max(40),
+  sectionName: z.string().trim().min(1).max(20),
+  guardianName: z.string().trim().min(2).max(100),
+  guardianPhone: z
+    .string()
+    .trim()
+    .regex(PAKISTAN_PHONE_REGEX, 'Phone must be in +92XXXXXXXXXX format'),
+  guardianRelation: z
+    .enum(['FATHER', 'MOTHER', 'GUARDIAN'])
+    .optional()
+    .default('FATHER'),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional(),
+  medicalFlags: z.string().trim().max(300).optional(),
+});
+export type CsvStudentRow = z.infer<typeof CsvStudentRowSchema>;
 
 /**
  * Shared response DTOs
@@ -168,6 +364,134 @@ export interface AuditLogEntry {
   after: unknown;
   ipAddress: string | null;
   createdAt: string;
+}
+
+export interface AcademicYearDto {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  isCurrent: boolean;
+}
+
+export interface CalendarEventDto {
+  id: string;
+  academicYearId: string;
+  date: string;
+  title: string;
+  type: CalendarEventType;
+  isNonWorkingDay: boolean;
+}
+
+export interface ClassSectionDto {
+  id: string;
+  academicYearId: string;
+  gradeName: string;
+  sectionName: string;
+  capacity: number;
+  roomNumber: string | null;
+  enrolledCount: number;
+}
+
+export interface SubjectDto {
+  id: string;
+  code: string;
+  name: string;
+  isElective: boolean;
+  isCoScholastic: boolean;
+}
+
+export interface StaffMemberDto {
+  id: string;
+  userId: string;
+  employeeCode: string;
+  designation: string;
+  qualification: string | null;
+  phone: string | null;
+  isActive: boolean;
+  user: {
+    id: string;
+    fullName: string;
+    email: string | null;
+    role: Role;
+  };
+}
+
+export interface TeacherAssignmentDto {
+  id: string;
+  academicYearId: string;
+  assignmentRole: AssignmentRole;
+  teacher: { id: string; fullName: string; email: string | null };
+  classSection: { id: string; gradeName: string; sectionName: string };
+  subject: { id: string; code: string; name: string } | null;
+}
+
+export interface AdmissionDto {
+  id: string;
+  academicYearId: string;
+  targetClassSectionId: string | null;
+  applicantName: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianRelation: string;
+  previousSchool: string | null;
+  status: AdmissionStatus;
+  notes: string | null;
+  enrolledStudentId: string | null;
+  createdAt: string;
+}
+
+export interface StudentEnrollmentDto {
+  id: string;
+  academicYearId: string;
+  academicYearName: string;
+  classSectionId: string;
+  gradeName: string;
+  sectionName: string;
+  rollNumber: number;
+  status: EnrollmentStatus;
+}
+
+export interface StudentRecordDto {
+  id: string;
+  admissionNo: string;
+  fullName: string;
+  status: StudentStatus;
+  gender?: string | null;
+  dateOfBirth?: string | null;
+  bloodGroup?: string | null;
+  address?: string | null;
+  medicalFlags?: string | null;
+  emergencyContacts?: EmergencyContact[] | null;
+  authorizedPickups?: AuthorizedPickup[] | null;
+  currentEnrollment: StudentEnrollmentDto | null;
+  enrollments?: StudentEnrollmentDto[];
+}
+
+export interface StudentDocumentDto {
+  id: string;
+  studentId: string;
+  title: string;
+  category: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  signedDownloadUrl: string;
+}
+
+export interface CsvImportError {
+  row: number;
+  field: string;
+  message: string;
+}
+
+export interface CsvImportResult {
+  dryRun: boolean;
+  totalRows: number;
+  validCount: number;
+  errorCount: number;
+  importedCount: number;
+  errors: CsvImportError[];
 }
 
 export interface ApiResponse<T> {

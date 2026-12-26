@@ -20,6 +20,42 @@ enum GuardianshipStatus {
   REVOKED
 }
 
+enum CalendarEventType {
+  HOLIDAY
+  HALF_DAY
+  EXAM_DAY
+  EVENT
+}
+
+enum AssignmentRole {
+  CLASS_TEACHER
+  SUBJECT_TEACHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  TRANSFERRED
+  WITHDRAWN
+  GRADUATED
+  SUSPENDED
+}
+
+enum AdmissionStatus {
+  ENQUIRY
+  APPLIED
+  VERIFIED
+  ENROLLED
+  REJECTED
+}
+
+enum EnrollmentStatus {
+  ENROLLED
+  PROMOTED
+  DETAINED
+  TRANSFERRED_OUT
+  WITHDRAWN
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -29,11 +65,20 @@ model School {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  users           User[]
-  refreshSessions RefreshSession[]
-  students        Student[]
-  guardianships   Guardianship[]
-  auditLogs       AuditLog[]
+  users                 User[]
+  refreshSessions       RefreshSession[]
+  students              Student[]
+  guardianships         Guardianship[]
+  auditLogs             AuditLog[]
+  academicYears         AcademicYear[]
+  calendarEvents        SchoolCalendarEvent[]
+  classSections         ClassSection[]
+  subjects              Subject[]
+  staffProfiles         StaffProfile[]
+  teacherAssignments    TeacherAssignment[]
+  admissionApplications AdmissionApplication[]
+  studentEnrollments    StudentEnrollment[]
+  studentDocuments      StudentDocument[]
 }
 
 model User {
@@ -53,12 +98,15 @@ model User {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
-  school                School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  school                School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   refreshSessions       RefreshSession[]
-  guardianshipsAsParent Guardianship[]   @relation("ParentGuardianships")
-  verifiedGuardianships Guardianship[]   @relation("VerifiedByAdmin")
-  revokedGuardianships  Guardianship[]   @relation("RevokedByAdmin")
-  auditLogs             AuditLog[]       @relation("ActorAuditLogs")
+  guardianshipsAsParent Guardianship[]      @relation("ParentGuardianships")
+  verifiedGuardianships Guardianship[]      @relation("VerifiedByAdmin")
+  revokedGuardianships  Guardianship[]      @relation("RevokedByAdmin")
+  auditLogs             AuditLog[]          @relation("ActorAuditLogs")
+  staffProfile          StaffProfile?
+  teacherAssignments    TeacherAssignment[] @relation("TeacherUserAssignments")
+  uploadedDocuments     StudentDocument[]   @relation("DocumentUploader")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -84,20 +132,215 @@ model RefreshSession {
   @@index([familyId])
 }
 
-model Student {
-  id          String   @id @default(uuid())
-  schoolId    String
-  admissionNo String
-  fullName    String
-  status      String   @default("ACTIVE")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+model AcademicYear {
+  id        String   @id @default(uuid())
+  schoolId  String
+  name      String
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  school        School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  guardianships Guardianship[]
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  calendarEvents        SchoolCalendarEvent[]
+  classSections         ClassSection[]
+  teacherAssignments    TeacherAssignment[]
+  admissionApplications AdmissionApplication[]
+  studentEnrollments    StudentEnrollment[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isCurrent])
+}
+
+model SchoolCalendarEvent {
+  id              String            @id @default(uuid())
+  schoolId        String
+  academicYearId  String
+  date            DateTime          @db.Date
+  title           String
+  type            CalendarEventType @default(HOLIDAY)
+  isNonWorkingDay Boolean           @default(true)
+  createdAt       DateTime          @default(now())
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, academicYearId, date])
+  @@index([schoolId, academicYearId])
+}
+
+model ClassSection {
+  id             String   @id @default(uuid())
+  schoolId       String
+  academicYearId String
+  gradeName      String
+  sectionName    String
+  capacity       Int      @default(35)
+  roomNumber     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear          AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  teacherAssignments    TeacherAssignment[]
+  studentEnrollments    StudentEnrollment[]
+  admissionApplications AdmissionApplication[]
+
+  @@unique([schoolId, academicYearId, gradeName, sectionName])
+  @@index([schoolId, academicYearId])
+}
+
+model Subject {
+  id             String   @id @default(uuid())
+  schoolId       String
+  code           String
+  name           String
+  isElective     Boolean  @default(false)
+  isCoScholastic Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school             School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  teacherAssignments TeacherAssignment[]
+
+  @@unique([schoolId, code])
+  @@index([schoolId])
+}
+
+model StaffProfile {
+  id            String   @id @default(uuid())
+  schoolId      String
+  userId        String   @unique
+  employeeCode  String
+  designation   String
+  qualification String?
+  phone         String?
+  joiningDate   DateTime @default(now()) @db.Date
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, employeeCode])
+  @@index([schoolId, isActive])
+}
+
+model TeacherAssignment {
+  id             String         @id @default(uuid())
+  schoolId       String
+  academicYearId String
+  teacherUserId  String
+  classSectionId String
+  subjectId      String?
+  assignmentRole AssignmentRole
+  createdAt      DateTime       @default(now())
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  teacher      User         @relation("TeacherUserAssignments", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, academicYearId, teacherUserId])
+  @@index([schoolId, classSectionId, assignmentRole])
+}
+
+model Student {
+  id                String        @id @default(uuid())
+  schoolId          String
+  admissionNo       String
+  fullName          String
+  dateOfBirth       DateTime?     @db.Date
+  gender            String?
+  bloodGroup        String?
+  address           String?
+  medicalFlags      String?
+  emergencyContacts Json?
+  authorizedPickups Json?
+  status            StudentStatus @default(ACTIVE)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  guardianships         Guardianship[]
+  enrollments           StudentEnrollment[]
+  documents             StudentDocument[]
+  admissionApplications AdmissionApplication[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
+}
+
+model StudentEnrollment {
+  id             String           @id @default(uuid())
+  schoolId       String
+  studentId      String
+  academicYearId String
+  classSectionId String
+  rollNumber     Int
+  status         EnrollmentStatus @default(ENROLLED)
+  enrolledAt     DateTime         @default(now())
+  leftAt         DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, studentId, academicYearId])
+  @@unique([schoolId, classSectionId, rollNumber])
+  @@index([schoolId, classSectionId, status])
+}
+
+model AdmissionApplication {
+  id                   String          @id @default(uuid())
+  schoolId             String
+  academicYearId       String
+  targetClassSectionId String?
+  applicantName        String
+  dateOfBirth          DateTime?       @db.Date
+  gender               String?
+  guardianName         String
+  guardianPhone        String
+  guardianRelation     String          @default("FATHER")
+  previousSchool       String?
+  status               AdmissionStatus @default(ENQUIRY)
+  notes                String?
+  enrolledStudentId    String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  school             School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear       AcademicYear  @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  targetClassSection ClassSection? @relation(fields: [targetClassSectionId], references: [id], onDelete: SetNull)
+  enrolledStudent    Student?      @relation(fields: [enrolledStudentId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, status])
+  @@index([schoolId, academicYearId])
+}
+
+model StudentDocument {
+  id           String   @id @default(uuid())
+  schoolId     String
+  studentId    String
+  title        String
+  category     String   @default("GENERAL")
+  storageKey   String   @unique
+  mimeType     String
+  sizeBytes    Int
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  school     School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  uploadedBy User?   @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, studentId])
 }
 
 model Guardianship {
