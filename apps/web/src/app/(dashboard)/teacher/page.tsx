@@ -4,10 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AttendanceSheetDto,
   AttendanceStatus,
+  HomeworkEntryDto,
   MarkAttendanceResultDto,
   MonthlyAttendanceReportDto,
   StudentRecordDto,
+  SubjectDto,
   TeacherAssignmentDto,
+  TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +22,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
   Table,
   TableBody,
@@ -28,7 +32,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { apiFetch } from '@/lib/api-client';
+import { Textarea } from '@/components/ui/textarea';
+import { apiFetch, apiUpload } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
 function getTodayKarachi(): string {
@@ -59,6 +64,16 @@ export default function TeacherDashboardPage() {
     getTodayKarachi().slice(0, 7),
   );
   const [report, setReport] = useState<MonthlyAttendanceReportDto | null>(null);
+  const [mySchedule, setMySchedule] = useState<TimetableSlotDto[]>([]);
+  const [subjects, setSubjects] = useState<SubjectDto[]>([]);
+  const [homeworkList, setHomeworkList] = useState<HomeworkEntryDto[]>([]);
+
+  // Post Homework form state
+  const [hwSubjectId, setHwSubjectId] = useState('');
+  const [hwDueDate, setHwDueDate] = useState(() => getTodayKarachi());
+  const [hwTitle, setHwTitle] = useState('');
+  const [hwInstructions, setHwInstructions] = useState('');
+  const [hwFile, setHwFile] = useState<File | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,11 +88,18 @@ export default function TeacherDashboardPage() {
     Promise.all([
       apiFetch<TeacherAssignmentDto[]>('/school-setup/teacher-assignments'),
       apiFetch<StudentRecordDto[]>('/sis/students'),
+      apiFetch<TimetableSlotDto[]>('/timetable/my-schedule'),
+      apiFetch<SubjectDto[]>('/school-setup/subjects'),
+      apiFetch<HomeworkEntryDto[]>('/homework'),
     ])
-      .then(([ta, stu]) => {
+      .then(([ta, stu, sched, subs, hw]) => {
         if (!active) return;
         setAssignments(ta);
         setStudents(stu);
+        setMySchedule(sched);
+        setSubjects(subs);
+        setHomeworkList(hw);
+        if (subs[0]) setHwSubjectId((prev) => prev || subs[0].id);
         const firstHomeroom =
           ta.find((a) => a.assignmentRole === 'CLASS_TEACHER')?.classSection
             .id ??
@@ -170,6 +192,45 @@ export default function TeacherDashboardPage() {
     };
   }, [selectedSectionId, reportMonth]);
 
+  const handlePostHomework = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSectionId || !hwSubjectId) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const formData = new FormData();
+      formData.append('classSectionId', selectedSectionId);
+      formData.append('subjectId', hwSubjectId);
+      formData.append('dueDate', hwDueDate);
+      formData.append('title', hwTitle);
+      formData.append('instructions', hwInstructions);
+      if (hwFile) {
+        formData.append('attachment', hwFile);
+      }
+      await apiUpload<HomeworkEntryDto>('/homework', formData);
+      setHwTitle('');
+      setHwInstructions('');
+      setHwFile(null);
+      setNotice('Daily homework posted and now visible on the Parent Portal.');
+      const updated = await apiFetch<HomeworkEntryDto[]>('/homework');
+      setHomeworkList(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to post homework');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDeleteHomework = async (id: string) => {
+    try {
+      await apiFetch(`/homework/${id}`, { method: 'DELETE' });
+      setHomeworkList((prev) => prev.filter((h) => h.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete homework');
+    }
+  };
+
   const handleSubmitAttendance = async () => {
     if (!sheet) return;
     setSubmitting(true);
@@ -223,8 +284,10 @@ export default function TeacherDashboardPage() {
       )}
 
       <Tabs defaultValue="attendance" className="w-full">
-        <TabsList>
+        <TabsList className="flex flex-wrap">
           <TabsTrigger value="attendance">Mark Attendance</TabsTrigger>
+          <TabsTrigger value="homework">Daily Homework / Diary</TabsTrigger>
+          <TabsTrigger value="timetable">My Timetable</TabsTrigger>
           <TabsTrigger value="reports">Monthly &amp; Defaulters</TabsTrigger>
           <TabsTrigger value="roster">Class Roster</TabsTrigger>
         </TabsList>
@@ -346,7 +409,170 @@ export default function TeacherDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: MONTHLY SUMMARY & DEFAULTERS (<75%) */}
+        {/* TAB 2: DAILY HOMEWORK / DIARY */}
+        <TabsContent value="homework" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Post Daily Homework / Diary</CardTitle>
+              <CardDescription>
+                Published immediately to parents of students in the selected
+                class section.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handlePostHomework} className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1">
+                    <Label>Subject</Label>
+                    <select
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                      value={hwSubjectId}
+                      onChange={(e) => setHwSubjectId(e.target.value)}
+                      required
+                    >
+                      {subjects.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.code} — {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Due Date</Label>
+                    <Input
+                      type="date"
+                      value={hwDueDate}
+                      onChange={(e) => setHwDueDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Attachment (Optional PDF/Image)</Label>
+                    <Input
+                      type="file"
+                      accept=".pdf,image/png,image/jpeg"
+                      onChange={(e) => setHwFile(e.target.files?.[0] ?? null)}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <Label>Title</Label>
+                  <Input
+                    placeholder="e.g. Chapter 4 Fractions Practice"
+                    value={hwTitle}
+                    onChange={(e) => setHwTitle(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label>Instructions</Label>
+                  <Textarea
+                    rows={3}
+                    placeholder="Page numbers, exercises, or notes for parents..."
+                    value={hwInstructions}
+                    onChange={(e) => setHwInstructions(e.target.value)}
+                    required
+                  />
+                </div>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? 'Posting...' : 'Post Homework'}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Recent Homework ({homeworkList.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {homeworkList.map((hw) => (
+                <div
+                  key={hw.id}
+                  className="flex flex-col gap-2 rounded-md border p-3 sm:flex-row sm:items-start sm:justify-between"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline">{hw.subject.name}</Badge>
+                      <Badge variant="secondary">
+                        {hw.classSection.gradeName} -{' '}
+                        {hw.classSection.sectionName}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground">
+                        Due: {hw.dueDate}
+                      </span>
+                    </div>
+                    <p className="font-medium">{hw.title}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {hw.instructions}
+                    </p>
+                    {hw.attachment && (
+                      <a
+                        href={hw.attachment.signedDownloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-block text-xs underline"
+                      >
+                        Attachment: {hw.attachment.name}
+                      </a>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => void handleDeleteHomework(hw.id)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: MY WEEKLY TIMETABLE */}
+        <TabsContent value="timetable" className="pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>My Weekly Teaching Schedule ({mySchedule.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Day</TableHead>
+                    <TableHead>Time</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Subject</TableHead>
+                    <TableHead>Room</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {mySchedule.map((slot) => (
+                    <TableRow key={slot.id}>
+                      <TableCell>
+                        <Badge variant="outline">{slot.dayOfWeek}</Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {slot.startTime}–{slot.endTime}
+                      </TableCell>
+                      <TableCell>
+                        {slot.classSection.gradeName} -{' '}
+                        {slot.classSection.sectionName}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {slot.subject.name}
+                      </TableCell>
+                      <TableCell>{slot.roomNumber ?? '—'}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 4: MONTHLY SUMMARY & DEFAULTERS (<75%) */}
         <TabsContent value="reports" className="space-y-4 pt-4">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

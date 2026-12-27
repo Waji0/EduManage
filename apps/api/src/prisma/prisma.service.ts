@@ -20,6 +20,8 @@ const TENANT_MODELS = new Set([
   'AttendanceSession',
   'AttendanceRecord',
   'NotificationDeliveryLog',
+  'TimetableSlot',
+  'HomeworkEntry',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

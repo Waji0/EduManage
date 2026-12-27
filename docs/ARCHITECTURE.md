@@ -80,3 +80,4 @@ flowchart LR
 - [Phase 1 — Auth, RBAC, Guardianships, Tenant Scoping & Audit Log](./phases/phase-1-auth-rbac-audit.md) ✅ Complete
 - [Phase 2 — School Setup, Academic Calendar & SIS](./phases/phase-2-school-setup-sis.md) ✅ Complete
 - [Phase 3 — Attendance & Async BullMQ Notifications](./phases/phase-3-attendance-notifications.md) ✅ Complete
+- [Phase 4 — Timetable & Daily Homework / Diary](./phases/phase-4-timetable-homework.md) ✅ Complete

@@ -81,6 +81,15 @@ enum NotificationStatus {
   FAILED
 }
 
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -107,6 +116,8 @@ model School {
   attendanceSessions    AttendanceSession[]
   attendanceRecords     AttendanceRecord[]
   notificationLogs      NotificationDeliveryLog[]
+  timetableSlots        TimetableSlot[]
+  homeworkEntries       HomeworkEntry[]
 }
 
 model User {
@@ -137,6 +148,8 @@ model User {
   uploadedDocuments     StudentDocument[]         @relation("DocumentUploader")
   markedAttendance      AttendanceSession[]       @relation("AttendanceMarker")
   notificationsReceived NotificationDeliveryLog[] @relation("NotificationRecipient")
+  timetableSlots        TimetableSlot[]           @relation("TimetableTeacher")
+  homeworkEntries       HomeworkEntry[]           @relation("HomeworkTeacher")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -179,6 +192,8 @@ model AcademicYear {
   admissionApplications AdmissionApplication[]
   studentEnrollments    StudentEnrollment[]
   attendanceSessions    AttendanceSession[]
+  timetableSlots        TimetableSlot[]
+  homeworkEntries       HomeworkEntry[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -218,6 +233,8 @@ model ClassSection {
   studentEnrollments    StudentEnrollment[]
   admissionApplications AdmissionApplication[]
   attendanceSessions    AttendanceSession[]
+  timetableSlots        TimetableSlot[]
+  homeworkEntries       HomeworkEntry[]
 
   @@unique([schoolId, academicYearId, gradeName, sectionName])
   @@index([schoolId, academicYearId])
@@ -236,6 +253,8 @@ model Subject {
   school             School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   teacherAssignments TeacherAssignment[]
   attendanceSessions AttendanceSession[]
+  timetableSlots     TimetableSlot[]
+  homeworkEntries    HomeworkEntry[]
 
   @@unique([schoolId, code])
   @@index([schoolId])
@@ -497,4 +516,57 @@ model NotificationDeliveryLog {
   @@index([schoolId, createdAt])
   @@index([schoolId, studentId])
   @@index([schoolId, status])
+}
+
+model TimetableSlot {
+  id             String    @id @default(uuid())
+  schoolId       String
+  academicYearId String
+  classSectionId String
+  subjectId      String
+  teacherUserId  String
+  dayOfWeek      DayOfWeek
+  startTime      String
+  endTime        String
+  roomNumber     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher      User         @relation("TimetableTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, academicYearId, dayOfWeek])
+  @@index([schoolId, classSectionId, dayOfWeek])
+  @@index([schoolId, teacherUserId, dayOfWeek])
+}
+
+model HomeworkEntry {
+  id                  String   @id @default(uuid())
+  schoolId            String
+  academicYearId      String
+  classSectionId      String
+  subjectId           String
+  teacherUserId       String
+  assignedDate        DateTime @db.Date
+  dueDate             DateTime @db.Date
+  title               String
+  instructions        String
+  attachmentKey       String?
+  attachmentName      String?
+  attachmentMimeType  String?
+  attachmentSizeBytes Int?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher      User         @relation("HomeworkTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, classSectionId, assignedDate])
+  @@index([schoolId, teacherUserId, assignedDate])
 }

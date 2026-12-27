@@ -14,7 +14,11 @@ export interface StorageAdapter {
   }): Promise<string>;
   readObject(storageKey: string): Promise<Buffer>;
   deleteObject(storageKey: string): Promise<void>;
-  createSignedDownloadUrl(documentId: string, expiresInSeconds?: number): string;
+  createSignedDownloadUrl(
+    documentId: string,
+    expiresInSeconds?: number,
+    routePattern?: string,
+  ): string;
   verifySignedDownload(documentId: string, exp: string, sig: string): boolean;
 }
 
@@ -68,10 +72,15 @@ export class LocalPrivateStorageAdapter implements StorageAdapter {
   createSignedDownloadUrl(
     documentId: string,
     expiresInSeconds: number = 300,
+    routePattern: string = '/api/documents/:id/download',
   ): string {
     const exp = String(Math.floor(Date.now() / 1000) + expiresInSeconds);
     const sig = this.sign(documentId, exp);
-    return `${this.apiPublicOrigin}/api/documents/${encodeURIComponent(documentId)}/download?exp=${exp}&sig=${sig}`;
+    const resolvedPath = routePattern.replace(
+      ':id',
+      encodeURIComponent(documentId),
+    );
+    return `${this.apiPublicOrigin}${resolvedPath}?exp=${exp}&sig=${sig}`;
   }
 
   verifySignedDownload(documentId: string, exp: string, sig: string): boolean {

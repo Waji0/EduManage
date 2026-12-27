@@ -70,6 +70,16 @@ export type NotificationChannel = z.infer<typeof NotificationChannelSchema>;
 export const NotificationStatusSchema = z.enum(['QUEUED', 'SENT', 'FAILED']);
 export type NotificationStatus = z.infer<typeof NotificationStatusSchema>;
 
+export const DayOfWeekSchema = z.enum([
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+]);
+export type DayOfWeek = z.infer<typeof DayOfWeekSchema>;
+
 /**
  * Default regional constants for Pakistan-first deployment
  */
@@ -626,6 +636,92 @@ export interface NotificationLogDto {
   sentAt: string | null;
   createdAt: string;
   payload: Record<string, unknown>;
+}
+
+/**
+ * Phase 4: Timetable (3-Way Clash Detection) & Daily Homework / Diary schemas and DTOs
+ */
+const TIME_HHMM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export const CreateTimetableSlotSchema = z
+  .object({
+    academicYearId: z.string().uuid(),
+    classSectionId: z.string().uuid(),
+    subjectId: z.string().uuid(),
+    teacherUserId: z.string().uuid(),
+    dayOfWeek: DayOfWeekSchema,
+    startTime: z
+      .string()
+      .regex(TIME_HHMM_REGEX, 'startTime must be in HH:MM 24-hour format'),
+    endTime: z
+      .string()
+      .regex(TIME_HHMM_REGEX, 'endTime must be in HH:MM 24-hour format'),
+    roomNumber: z.string().trim().max(30).optional().nullable(),
+  })
+  .refine((data) => data.startTime < data.endTime, {
+    message: 'endTime must be strictly after startTime',
+    path: ['endTime'],
+  });
+export type CreateTimetableSlotInput = z.infer<typeof CreateTimetableSlotSchema>;
+
+export type TimetableClashType = 'CLASS_OVERLAP' | 'TEACHER_CLASH' | 'ROOM_CLASH';
+
+export interface TimetableClashDetail {
+  type: TimetableClashType;
+  conflictingSlotId: string;
+  detail: string;
+}
+
+export interface TimetableSlotDto {
+  id: string;
+  academicYearId: string;
+  dayOfWeek: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  roomNumber: string | null;
+  classSection: { id: string; gradeName: string; sectionName: string };
+  subject: { id: string; code: string; name: string };
+  teacher: { id: string; fullName: string; email: string | null };
+}
+
+export const CreateHomeworkSchema = z
+  .object({
+    classSectionId: z.string().uuid(),
+    subjectId: z.string().uuid(),
+    assignedDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format')
+      .optional(),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    title: z.string().trim().min(3).max(160),
+    instructions: z.string().trim().min(5).max(3000),
+  })
+  .refine(
+    (data) => !data.assignedDate || data.dueDate >= data.assignedDate,
+    {
+      message: 'dueDate must be on or after assignedDate',
+      path: ['dueDate'],
+    },
+  );
+export type CreateHomeworkInput = z.infer<typeof CreateHomeworkSchema>;
+
+export interface HomeworkEntryDto {
+  id: string;
+  academicYearId: string;
+  assignedDate: string;
+  dueDate: string;
+  title: string;
+  instructions: string;
+  classSection: { id: string; gradeName: string; sectionName: string };
+  subject: { id: string; code: string; name: string };
+  teacher: { id: string; fullName: string };
+  attachment: {
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    signedDownloadUrl: string;
+  } | null;
+  createdAt: string;
 }
 
 export interface ApiResponse<T> {

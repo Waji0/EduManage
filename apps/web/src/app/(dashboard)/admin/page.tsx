@@ -8,12 +8,14 @@ import type {
   CalendarEventDto,
   ClassSectionDto,
   CsvImportResult,
+  DayOfWeek,
   GuardianshipRecord,
   NotificationLogDto,
   StaffMemberDto,
   StudentRecordDto,
   SubjectDto,
   TeacherAssignmentDto,
+  TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -56,6 +58,16 @@ export default function AdminDashboardPage() {
   const [guardianships, setGuardianships] = useState<GuardianshipRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [notifLogs, setNotifLogs] = useState<NotificationLogDto[]>([]);
+  const [timetableSlots, setTimetableSlots] = useState<TimetableSlotDto[]>([]);
+
+  // Timetable builder form state
+  const [ttClassId, setTtClassId] = useState('');
+  const [ttSubjectId, setTtSubjectId] = useState('');
+  const [ttTeacherId, setTtTeacherId] = useState('');
+  const [ttDay, setTtDay] = useState<DayOfWeek>('MONDAY');
+  const [ttStart, setTtStart] = useState('09:30');
+  const [ttEnd, setTtEnd] = useState('10:15');
+  const [ttRoom, setTtRoom] = useState('Room 101');
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -85,7 +97,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n] = await Promise.all([
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt] = await Promise.all([
         apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
         apiFetch<ClassSectionDto[]>('/school-setup/classes'),
         apiFetch<SubjectDto[]>('/school-setup/subjects'),
@@ -97,6 +109,7 @@ export default function AdminDashboardPage() {
         apiFetch<GuardianshipRecord[]>('/guardianships'),
         apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
         apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
+        apiFetch<TimetableSlotDto[]>('/timetable/slots'),
       ]);
       setYears(y);
       setClasses(c);
@@ -109,6 +122,7 @@ export default function AdminDashboardPage() {
       setGuardianships(g);
       setAuditLogs(a);
       setNotifLogs(n);
+      setTimetableSlots(tt);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
@@ -129,8 +143,9 @@ export default function AdminDashboardPage() {
       apiFetch<GuardianshipRecord[]>('/guardianships'),
       apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
       apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
+      apiFetch<TimetableSlotDto[]>('/timetable/slots'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -143,6 +158,11 @@ export default function AdminDashboardPage() {
         setGuardianships(g);
         setAuditLogs(a);
         setNotifLogs(n);
+        setTimetableSlots(tt);
+        if (c[0]) setTtClassId((prev) => prev || c[0].id);
+        if (s[0]) setTtSubjectId((prev) => prev || s[0].id);
+        const firstTeacher = st.find((m) => m.user.role === 'TEACHER');
+        if (firstTeacher) setTtTeacherId((prev) => prev || firstTeacher.userId);
       })
       .catch((err: unknown) => {
         if (active) {
@@ -155,6 +175,44 @@ export default function AdminDashboardPage() {
   }, []);
 
   const currentYear = years.find((y) => y.isCurrent) ?? years[0];
+
+  const handleCreateTimetableSlot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentYear || !ttClassId || !ttSubjectId || !ttTeacherId) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch('/timetable/slots', {
+        method: 'POST',
+        body: JSON.stringify({
+          academicYearId: currentYear.id,
+          classSectionId: ttClassId,
+          subjectId: ttSubjectId,
+          teacherUserId: ttTeacherId,
+          dayOfWeek: ttDay,
+          startTime: ttStart,
+          endTime: ttEnd,
+          roomNumber: ttRoom || null,
+        }),
+      });
+      setNotice(`Scheduled ${ttDay} ${ttStart}–${ttEnd} (${ttRoom || 'No room'})`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Timetable clash or error');
+    }
+  };
+
+  const handleDeleteTimetableSlot = async (slotId: string) => {
+    setBusyId(slotId);
+    try {
+      await apiFetch(`/timetable/slots/${slotId}`, { method: 'DELETE' });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete slot');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleCreateClass = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -307,6 +365,7 @@ export default function AdminDashboardPage() {
       <Tabs defaultValue="sis" className="w-full">
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="sis">Admissions &amp; SIS</TabsTrigger>
+          <TabsTrigger value="timetable">Timetable</TabsTrigger>
           <TabsTrigger value="setup">School Setup &amp; Calendar</TabsTrigger>
           <TabsTrigger value="staff">Staff &amp; Assignments</TabsTrigger>
           <TabsTrigger value="alerts">Alert Delivery Logs</TabsTrigger>
@@ -480,7 +539,155 @@ export default function AdminDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: SCHOOL SETUP & CALENDAR */}
+        {/* TAB 2: TIMETABLE BUILDER WITH 3-WAY CLASH DETECTION */}
+        <TabsContent value="timetable" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Add Timetable Slot (3-Way Clash Guard)</CardTitle>
+              <CardDescription>
+                Server blocks Class overlap, Teacher double-booking, and Room
+                double-booking on the same day.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={handleCreateTimetableSlot}
+                className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4"
+              >
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={ttClassId}
+                  onChange={(e) => setTtClassId(e.target.value)}
+                  required
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.gradeName} - {c.sectionName}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={ttSubjectId}
+                  onChange={(e) => setTtSubjectId(e.target.value)}
+                  required
+                >
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.code} — {sub.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={ttTeacherId}
+                  onChange={(e) => setTtTeacherId(e.target.value)}
+                  required
+                >
+                  {staff
+                    .filter((m) => m.user.role === 'TEACHER')
+                    .map((t) => (
+                      <option key={t.userId} value={t.userId}>
+                        {t.user.fullName}
+                      </option>
+                    ))}
+                </select>
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={ttDay}
+                  onChange={(e) => setTtDay(e.target.value as DayOfWeek)}
+                >
+                  {(
+                    [
+                      'MONDAY',
+                      'TUESDAY',
+                      'WEDNESDAY',
+                      'THURSDAY',
+                      'FRIDAY',
+                      'SATURDAY',
+                    ] as DayOfWeek[]
+                  ).map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  type="time"
+                  value={ttStart}
+                  onChange={(e) => setTtStart(e.target.value)}
+                  required
+                />
+                <Input
+                  type="time"
+                  value={ttEnd}
+                  onChange={(e) => setTtEnd(e.target.value)}
+                  required
+                />
+                <Input
+                  value={ttRoom}
+                  onChange={(e) => setTtRoom(e.target.value)}
+                  placeholder="Room 101"
+                />
+                <Button type="submit">Add Slot</Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Weekly Timetable ({timetableSlots.length} Slots)</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Day</TableHead>
+                    <TableHead>Time</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Subject</TableHead>
+                    <TableHead>Teacher</TableHead>
+                    <TableHead>Room</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {timetableSlots.map((slot) => (
+                    <TableRow key={slot.id}>
+                      <TableCell>
+                        <Badge variant="outline">{slot.dayOfWeek}</Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {slot.startTime}–{slot.endTime}
+                      </TableCell>
+                      <TableCell>
+                        {slot.classSection.gradeName} -{' '}
+                        {slot.classSection.sectionName}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {slot.subject.name}
+                      </TableCell>
+                      <TableCell>{slot.teacher.fullName}</TableCell>
+                      <TableCell>{slot.roomNumber ?? '—'}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busyId === slot.id}
+                          onClick={() => void handleDeleteTimetableSlot(slot.id)}
+                        >
+                          Remove
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: SCHOOL SETUP & CALENDAR */}
         <TabsContent value="setup" className="space-y-6 pt-4">
           <div className="grid gap-6 md:grid-cols-2">
             <Card>

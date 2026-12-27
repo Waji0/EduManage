@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import type {
+  HomeworkEntryDto,
   NotificationLogDto,
   StudentAttendanceHistoryDto,
   StudentDocumentDto,
   StudentRecordDto,
+  TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +32,8 @@ export default function ParentDashboardPage() {
   const [attendance, setAttendance] =
     useState<StudentAttendanceHistoryDto | null>(null);
   const [alerts, setAlerts] = useState<NotificationLogDto[]>([]);
+  const [homework, setHomework] = useState<HomeworkEntryDto[]>([]);
+  const [timetable, setTimetable] = useState<TimetableSlotDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const activeChildId = selectedChildId ?? childrenList[0]?.id ?? null;
@@ -46,13 +50,17 @@ export default function ParentDashboardPage() {
       apiFetch<NotificationLogDto[]>(
         `/notifications/logs?studentId=${encodeURIComponent(activeChildId)}&limit=10`,
       ),
+      apiFetch<HomeworkEntryDto[]>(`/homework/students/${activeChildId}`),
+      apiFetch<TimetableSlotDto[]>(`/timetable/students/${activeChildId}`),
     ])
-      .then(([profile, docs, att, notif]) => {
+      .then(([profile, docs, att, notif, hw, tt]) => {
         if (!active) return;
         setStudent(profile);
         setDocuments(docs);
         setAttendance(att);
         setAlerts(notif.filter((n) => n.channel === 'IN_APP'));
+        setHomework(hw);
+        setTimetable(tt);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -61,6 +69,8 @@ export default function ParentDashboardPage() {
           setDocuments([]);
           setAttendance(null);
           setAlerts([]);
+          setHomework([]);
+          setTimetable([]);
           setError(err instanceof Error ? err.message : 'Unable to load child');
         }
       });
@@ -209,6 +219,84 @@ export default function ParentDashboardPage() {
                         </div>
                       ))}
                     </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Daily Homework / Diary ({homework.length})</CardTitle>
+                  <CardDescription>
+                    Posted by your child&apos;s teachers for their current class.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {homework.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      No homework posted yet.
+                    </p>
+                  ) : (
+                    homework.slice(0, 6).map((hw) => (
+                      <div key={hw.id} className="rounded-md border p-2.5 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant="outline">{hw.subject.name}</Badge>
+                          <span className="text-xs text-muted-foreground">
+                            Due: {hw.dueDate}
+                          </span>
+                        </div>
+                        <p className="font-medium">{hw.title}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {hw.instructions}
+                        </p>
+                        {hw.attachment && (
+                          <a
+                            href={hw.attachment.signedDownloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block text-xs underline"
+                          >
+                            Download: {hw.attachment.name}
+                          </a>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Weekly Timetable ({timetable.length})</CardTitle>
+                  <CardDescription>
+                    Class schedule for{' '}
+                    {student.currentEnrollment
+                      ? `${student.currentEnrollment.gradeName} - ${student.currentEnrollment.sectionName}`
+                      : 'current section'}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  {timetable.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      No timetable slots published yet.
+                    </p>
+                  ) : (
+                    timetable.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className="flex items-center justify-between rounded border px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline">{slot.dayOfWeek.slice(0, 3)}</Badge>
+                          <span className="font-mono">
+                            {slot.startTime}–{slot.endTime}
+                          </span>
+                          <span className="font-medium">{slot.subject.name}</span>
+                        </div>
+                        <span className="text-muted-foreground">
+                          {slot.roomNumber ?? slot.teacher.fullName}
+                        </span>
+                      </div>
+                    ))
                   )}
                 </CardContent>
               </Card>

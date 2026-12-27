@@ -484,6 +484,82 @@ async function main(): Promise<void> {
     });
   }
 
+  // Phase 4: Sample Timetable Slots & Daily Homework Entry for Grade 5 - A
+  const engId = subjectMap.get('ENG');
+  if (mathId) {
+    const existingSlot = await prisma.timetableSlot.findFirst({
+      where: {
+        schoolId: demoSchool.id,
+        classSectionId: grade5A.id,
+        dayOfWeek: 'MONDAY',
+        startTime: '08:00',
+      },
+    });
+    if (!existingSlot) {
+      await prisma.timetableSlot.createMany({
+        data: [
+          {
+            schoolId: demoSchool.id,
+            academicYearId: academicYear.id,
+            classSectionId: grade5A.id,
+            subjectId: mathId,
+            teacherUserId: demoTeacher.id,
+            dayOfWeek: 'MONDAY',
+            startTime: '08:00',
+            endTime: '08:45',
+            roomNumber: 'Room 101',
+          },
+          {
+            schoolId: demoSchool.id,
+            academicYearId: academicYear.id,
+            classSectionId: grade5A.id,
+            subjectId: engId ?? mathId,
+            teacherUserId: demoTeacher.id,
+            dayOfWeek: 'TUESDAY',
+            startTime: '08:00',
+            endTime: '08:45',
+            roomNumber: 'Room 101',
+          },
+          {
+            schoolId: demoSchool.id,
+            academicYearId: academicYear.id,
+            classSectionId: grade5A.id,
+            subjectId: mathId,
+            teacherUserId: demoTeacher.id,
+            dayOfWeek: 'WEDNESDAY',
+            startTime: '08:45',
+            endTime: '09:30',
+            roomNumber: 'Room 101',
+          },
+        ],
+      });
+    }
+
+    const existingHw = await prisma.homeworkEntry.findFirst({
+      where: {
+        schoolId: demoSchool.id,
+        classSectionId: grade5A.id,
+        title: 'Chapter 4: Fractions Practice Worksheet',
+      },
+    });
+    if (!existingHw) {
+      await prisma.homeworkEntry.create({
+        data: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          classSectionId: grade5A.id,
+          subjectId: mathId,
+          teacherUserId: demoTeacher.id,
+          assignedDate: new Date('2026-12-26'),
+          dueDate: new Date('2026-12-29'),
+          title: 'Chapter 4: Fractions Practice Worksheet',
+          instructions:
+            'Solve Exercise 4.2 questions 1–8 neatly in your Mathematics notebook and bring it for review on Tuesday.',
+        },
+      });
+    }
+  }
+
   // Guardianships
   await prisma.guardianship.upsert({
     where: {

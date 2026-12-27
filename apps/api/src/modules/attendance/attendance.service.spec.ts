@@ -89,77 +89,83 @@ describe('AttendanceService business rules & BullMQ alerting', () => {
   });
 
   it('queues BullMQ absence alert only for students newly marked ABSENT', async () => {
-    const today = getTodayInTimezone('Asia/Karachi');
-    const queueFn = vi.fn().mockResolvedValue(2);
-    const prismaMock = {
-      forSchool: vi.fn().mockReturnValue({
-        teacherAssignment: {
-          findFirst: vi.fn().mockResolvedValue({ id: 'assign-1' }),
-        },
-        classSection: {
-          findFirst: vi.fn().mockResolvedValue({
-            id: 'sec-1',
-            academicYearId: 'yr-1',
-            gradeName: 'Grade 5',
-            sectionName: 'A',
-          }),
-        },
-        schoolCalendarEvent: {
-          findFirst: vi.fn().mockResolvedValue(null),
-        },
-        studentEnrollment: {
-          findMany: vi.fn().mockResolvedValue([
-            { student: { id: 'stu-1', fullName: 'Aarav Khan' } },
-            { student: { id: 'stu-2', fullName: 'Zoya Ahmed' } },
-          ]),
-        },
-        attendanceSession: {
-          findFirst: vi.fn().mockResolvedValue(null),
-        },
-      }),
-      $transaction: vi.fn().mockImplementation(async (cb: (tx: unknown) => unknown) => {
-        const tx = {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-28T05:00:00.000Z')); // Monday in Asia/Karachi
+    try {
+      const today = getTodayInTimezone('Asia/Karachi');
+      const queueFn = vi.fn().mockResolvedValue(2);
+      const prismaMock = {
+        forSchool: vi.fn().mockReturnValue({
+          teacherAssignment: {
+            findFirst: vi.fn().mockResolvedValue({ id: 'assign-1' }),
+          },
+          classSection: {
+            findFirst: vi.fn().mockResolvedValue({
+              id: 'sec-1',
+              academicYearId: 'yr-1',
+              gradeName: 'Grade 5',
+              sectionName: 'A',
+            }),
+          },
+          schoolCalendarEvent: {
+            findFirst: vi.fn().mockResolvedValue(null),
+          },
+          studentEnrollment: {
+            findMany: vi.fn().mockResolvedValue([
+              { student: { id: 'stu-1', fullName: 'Aarav Khan' } },
+              { student: { id: 'stu-2', fullName: 'Zoya Ahmed' } },
+            ]),
+          },
           attendanceSession: {
-            create: vi.fn().mockResolvedValue({ id: 'sess-1' }),
+            findFirst: vi.fn().mockResolvedValue(null),
           },
-          attendanceRecord: {
-            upsert: vi.fn().mockImplementation(({ create }: { create: { studentId: string } }) =>
-              Promise.resolve({ id: `rec-${create.studentId}` }),
-            ),
-          },
-        };
-        return cb(tx);
-      }),
-    } as unknown as PrismaService;
-    const auditMock = {
-      record: vi.fn().mockResolvedValue(undefined),
-    } as unknown as AuditService;
-    const notifMock = {
-      queueAbsenceAlert: queueFn,
-    } as unknown as NotificationsService;
+        }),
+        $transaction: vi.fn().mockImplementation(async (cb: (tx: unknown) => unknown) => {
+          const tx = {
+            attendanceSession: {
+              create: vi.fn().mockResolvedValue({ id: 'sess-1' }),
+            },
+            attendanceRecord: {
+              upsert: vi.fn().mockImplementation(({ create }: { create: { studentId: string } }) =>
+                Promise.resolve({ id: `rec-${create.studentId}` }),
+              ),
+            },
+          };
+          return cb(tx);
+        }),
+      } as unknown as PrismaService;
+      const auditMock = {
+        record: vi.fn().mockResolvedValue(undefined),
+      } as unknown as AuditService;
+      const notifMock = {
+        queueAbsenceAlert: queueFn,
+      } as unknown as NotificationsService;
 
-    const service = new AttendanceService(prismaMock, auditMock, notifMock);
-    const result = await service.markAttendance(teacherActor, {
-      classSectionId: 'sec-1',
-      date: today,
-      mode: 'DAILY',
-      allowHolidayOverride: false,
-      records: [
-        { studentId: 'stu-1', status: 'ABSENT' },
-        { studentId: 'stu-2', status: 'PRESENT' },
-      ],
-    });
-
-    expect(result.absentCount).toBe(1);
-    expect(result.queuedAlertsCount).toBe(2);
-    expect(queueFn).toHaveBeenCalledTimes(1);
-    expect(queueFn).toHaveBeenCalledWith(
-      expect.objectContaining({
-        studentId: 'stu-1',
-        studentName: 'Aarav Khan',
+      const service = new AttendanceService(prismaMock, auditMock, notifMock);
+      const result = await service.markAttendance(teacherActor, {
+        classSectionId: 'sec-1',
         date: today,
-      }),
-    );
+        mode: 'DAILY',
+        allowHolidayOverride: false,
+        records: [
+          { studentId: 'stu-1', status: 'ABSENT' },
+          { studentId: 'stu-2', status: 'PRESENT' },
+        ],
+      });
+
+      expect(result.absentCount).toBe(1);
+      expect(result.queuedAlertsCount).toBe(2);
+      expect(queueFn).toHaveBeenCalledTimes(1);
+      expect(queueFn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          studentId: 'stu-1',
+          studentName: 'Aarav Khan',
+          date: today,
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('flags students below configurable 75% threshold in monthly report', async () => {

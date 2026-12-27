@@ -6,9 +6,11 @@ import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
+import { HomeworkModule } from './modules/homework/homework.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { SchoolSetupModule } from './modules/school-setup/school-setup.module.js';
 import { SisModule } from './modules/sis/sis.module.js';
+import { TimetableModule } from './modules/timetable/timetable.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { RedisModule } from './redis/redis.module.js';
 
@@ -25,6 +27,8 @@ import { RedisModule } from './redis/redis.module.js';
     SisModule,
     NotificationsModule,
     AttendanceModule,
+    TimetableModule,
+    HomeworkModule,
   ],
   controllers: [AppController],
 })
