@@ -17,6 +17,9 @@ const TENANT_MODELS = new Set([
   'AdmissionApplication',
   'StudentEnrollment',
   'StudentDocument',
+  'AttendanceSession',
+  'AttendanceRecord',
+  'NotificationDeliveryLog',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

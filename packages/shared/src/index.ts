@@ -48,6 +48,28 @@ export const EnrollmentStatusSchema = z.enum([
 ]);
 export type EnrollmentStatus = z.infer<typeof EnrollmentStatusSchema>;
 
+export const AttendanceStatusSchema = z.enum([
+  'PRESENT',
+  'ABSENT',
+  'LATE',
+  'EXCUSED',
+]);
+export type AttendanceStatus = z.infer<typeof AttendanceStatusSchema>;
+
+export const AttendanceModeSchema = z.enum(['DAILY', 'PERIOD']);
+export type AttendanceMode = z.infer<typeof AttendanceModeSchema>;
+
+export const NotificationChannelSchema = z.enum([
+  'IN_APP',
+  'EMAIL',
+  'SMS',
+  'WHATSAPP',
+]);
+export type NotificationChannel = z.infer<typeof NotificationChannelSchema>;
+
+export const NotificationStatusSchema = z.enum(['QUEUED', 'SENT', 'FAILED']);
+export type NotificationStatus = z.infer<typeof NotificationStatusSchema>;
+
 /**
  * Default regional constants for Pakistan-first deployment
  */
@@ -492,6 +514,118 @@ export interface CsvImportResult {
   errorCount: number;
   importedCount: number;
   errors: CsvImportError[];
+}
+
+/**
+ * Phase 3: Attendance & Async Notification schemas and DTOs
+ */
+export const AttendanceEntrySchema = z.object({
+  studentId: z.string().uuid(),
+  status: AttendanceStatusSchema,
+  remarks: z.string().trim().max(200).optional().nullable(),
+});
+export type AttendanceEntryInput = z.infer<typeof AttendanceEntrySchema>;
+
+export const MarkAttendanceSchema = z.object({
+  classSectionId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  mode: AttendanceModeSchema.optional().default('DAILY'),
+  subjectId: z.string().uuid().optional().nullable(),
+  periodLabel: z.string().trim().max(40).optional().nullable(),
+  overrideReason: z.string().trim().min(5).max(300).optional(),
+  allowHolidayOverride: z.boolean().optional().default(false),
+  records: z.array(AttendanceEntrySchema).min(1),
+});
+export type MarkAttendanceInput = z.infer<typeof MarkAttendanceSchema>;
+
+export interface AttendanceSheetRowDto {
+  studentId: string;
+  admissionNo: string;
+  fullName: string;
+  rollNumber: number;
+  status: AttendanceStatus;
+  remarks: string | null;
+}
+
+export interface AttendanceSheetDto {
+  classSectionId: string;
+  gradeName: string;
+  sectionName: string;
+  date: string;
+  mode: AttendanceMode;
+  sessionId: string | null;
+  alreadyMarked: boolean;
+  isNonWorkingDay: boolean;
+  nonWorkingReason: string | null;
+  canEdit: boolean;
+  requiresAdminOverride: boolean;
+  editWindowMessage: string;
+  rows: AttendanceSheetRowDto[];
+}
+
+export interface MarkAttendanceResultDto {
+  sessionId: string;
+  date: string;
+  markedCount: number;
+  absentCount: number;
+  queuedAlertsCount: number;
+  isUpdate: boolean;
+}
+
+export interface MonthlyAttendanceStudentRowDto {
+  studentId: string;
+  admissionNo: string;
+  fullName: string;
+  rollNumber: number;
+  totalDays: number;
+  presentDays: number;
+  absentDays: number;
+  lateDays: number;
+  excusedDays: number;
+  attendancePercentage: number;
+  isDefaulter: boolean;
+}
+
+export interface MonthlyAttendanceReportDto {
+  classSectionId: string;
+  gradeName: string;
+  sectionName: string;
+  month: string;
+  threshold: number;
+  totalSessions: number;
+  defaulterCount: number;
+  students: MonthlyAttendanceStudentRowDto[];
+}
+
+export interface StudentAttendanceHistoryDto {
+  studentId: string;
+  totalDays: number;
+  presentDays: number;
+  absentDays: number;
+  lateDays: number;
+  excusedDays: number;
+  attendancePercentage: number;
+  todayStatus: AttendanceStatus | null;
+  recentRecords: Array<{
+    id: string;
+    date: string;
+    mode: AttendanceMode;
+    status: AttendanceStatus;
+    remarks: string | null;
+  }>;
+}
+
+export interface NotificationLogDto {
+  id: string;
+  channel: NotificationChannel;
+  destination: string;
+  template: string;
+  status: NotificationStatus;
+  attempts: number;
+  lastError: string | null;
+  sentAt: string | null;
+  createdAt: string;
+  payload: Record<string, unknown>;
 }
 
 export interface ApiResponse<T> {

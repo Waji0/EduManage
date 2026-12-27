@@ -9,6 +9,7 @@ import type {
   ClassSectionDto,
   CsvImportResult,
   GuardianshipRecord,
+  NotificationLogDto,
   StaffMemberDto,
   StudentRecordDto,
   SubjectDto,
@@ -54,6 +55,7 @@ export default function AdminDashboardPage() {
   const [students, setStudents] = useState<StudentRecordDto[]>([]);
   const [guardianships, setGuardianships] = useState<GuardianshipRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [notifLogs, setNotifLogs] = useState<NotificationLogDto[]>([]);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,7 +85,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a] = await Promise.all([
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n] = await Promise.all([
         apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
         apiFetch<ClassSectionDto[]>('/school-setup/classes'),
         apiFetch<SubjectDto[]>('/school-setup/subjects'),
@@ -94,6 +96,7 @@ export default function AdminDashboardPage() {
         apiFetch<StudentRecordDto[]>('/sis/students'),
         apiFetch<GuardianshipRecord[]>('/guardianships'),
         apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
+        apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
       ]);
       setYears(y);
       setClasses(c);
@@ -105,6 +108,7 @@ export default function AdminDashboardPage() {
       setStudents(stu);
       setGuardianships(g);
       setAuditLogs(a);
+      setNotifLogs(n);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
@@ -124,8 +128,9 @@ export default function AdminDashboardPage() {
       apiFetch<StudentRecordDto[]>('/sis/students'),
       apiFetch<GuardianshipRecord[]>('/guardianships'),
       apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
+      apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -137,6 +142,7 @@ export default function AdminDashboardPage() {
         setStudents(stu);
         setGuardianships(g);
         setAuditLogs(a);
+        setNotifLogs(n);
       })
       .catch((err: unknown) => {
         if (active) {
@@ -303,6 +309,7 @@ export default function AdminDashboardPage() {
           <TabsTrigger value="sis">Admissions &amp; SIS</TabsTrigger>
           <TabsTrigger value="setup">School Setup &amp; Calendar</TabsTrigger>
           <TabsTrigger value="staff">Staff &amp; Assignments</TabsTrigger>
+          <TabsTrigger value="alerts">Alert Delivery Logs</TabsTrigger>
           <TabsTrigger value="guardianships">Guardianships</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
@@ -700,7 +707,62 @@ export default function AdminDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 4: GUARDIANSHIPS */}
+        {/* TAB 4: BULLMQ NOTIFICATION DELIVERY LOGS */}
+        <TabsContent value="alerts" className="pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Async Notification Delivery Log (BullMQ)</CardTitle>
+              <CardDescription>
+                Tracks absence alerts queued via Redis/BullMQ across IN_APP, SMS,
+                and EMAIL channels.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Time</TableHead>
+                    <TableHead>Channel</TableHead>
+                    <TableHead>Destination</TableHead>
+                    <TableHead>Template</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {notifLogs.map((nl) => (
+                    <TableRow key={nl.id}>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {new Date(nl.createdAt).toLocaleString()}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{nl.channel}</Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {nl.destination}
+                      </TableCell>
+                      <TableCell className="text-xs">{nl.template}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            nl.status === 'SENT'
+                              ? 'default'
+                              : nl.status === 'FAILED'
+                                ? 'destructive'
+                                : 'secondary'
+                          }
+                        >
+                          {nl.status}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 5: GUARDIANSHIPS */}
         <TabsContent value="guardianships" className="pt-4">
           <Card>
             <CardHeader>

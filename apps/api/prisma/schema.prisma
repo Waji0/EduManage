@@ -56,6 +56,31 @@ enum EnrollmentStatus {
   WITHDRAWN
 }
 
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED
+}
+
+enum AttendanceMode {
+  DAILY
+  PERIOD
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -79,6 +104,9 @@ model School {
   admissionApplications AdmissionApplication[]
   studentEnrollments    StudentEnrollment[]
   studentDocuments      StudentDocument[]
+  attendanceSessions    AttendanceSession[]
+  attendanceRecords     AttendanceRecord[]
+  notificationLogs      NotificationDeliveryLog[]
 }
 
 model User {
@@ -105,8 +133,10 @@ model User {
   revokedGuardianships  Guardianship[]      @relation("RevokedByAdmin")
   auditLogs             AuditLog[]          @relation("ActorAuditLogs")
   staffProfile          StaffProfile?
-  teacherAssignments    TeacherAssignment[] @relation("TeacherUserAssignments")
-  uploadedDocuments     StudentDocument[]   @relation("DocumentUploader")
+  teacherAssignments    TeacherAssignment[]       @relation("TeacherUserAssignments")
+  uploadedDocuments     StudentDocument[]         @relation("DocumentUploader")
+  markedAttendance      AttendanceSession[]       @relation("AttendanceMarker")
+  notificationsReceived NotificationDeliveryLog[] @relation("NotificationRecipient")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -148,6 +178,7 @@ model AcademicYear {
   teacherAssignments    TeacherAssignment[]
   admissionApplications AdmissionApplication[]
   studentEnrollments    StudentEnrollment[]
+  attendanceSessions    AttendanceSession[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -186,6 +217,7 @@ model ClassSection {
   teacherAssignments    TeacherAssignment[]
   studentEnrollments    StudentEnrollment[]
   admissionApplications AdmissionApplication[]
+  attendanceSessions    AttendanceSession[]
 
   @@unique([schoolId, academicYearId, gradeName, sectionName])
   @@index([schoolId, academicYearId])
@@ -203,6 +235,7 @@ model Subject {
 
   school             School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   teacherAssignments TeacherAssignment[]
+  attendanceSessions AttendanceSession[]
 
   @@unique([schoolId, code])
   @@index([schoolId])
@@ -269,6 +302,8 @@ model Student {
   enrollments           StudentEnrollment[]
   documents             StudentDocument[]
   admissionApplications AdmissionApplication[]
+  attendanceRecords     AttendanceRecord[]
+  notificationLogs      NotificationDeliveryLog[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
@@ -389,4 +424,77 @@ model AuditLog {
   @@index([schoolId, createdAt])
   @@index([schoolId, entityType, entityId])
   @@index([schoolId, action])
+}
+
+model AttendanceSession {
+  id                   String         @id @default(uuid())
+  schoolId             String
+  academicYearId       String
+  classSectionId       String
+  subjectId            String?
+  date                 DateTime       @db.Date
+  mode                 AttendanceMode @default(DAILY)
+  periodLabel          String?
+  markedByUserId       String
+  lastEditedByUserId   String?
+  isSubstituteOverride Boolean        @default(false)
+  overrideReason       String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  school       School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  classSection ClassSection       @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  markedBy     User               @relation("AttendanceMarker", fields: [markedByUserId], references: [id], onDelete: Cascade)
+  records      AttendanceRecord[]
+
+  @@index([schoolId, classSectionId, date])
+  @@index([schoolId, academicYearId, date])
+}
+
+model AttendanceRecord {
+  id        String           @id @default(uuid())
+  schoolId  String
+  sessionId String
+  studentId String
+  status    AttendanceStatus @default(PRESENT)
+  remarks   String?
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  school           School                    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session          AttendanceSession         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student          Student                   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  notificationLogs NotificationDeliveryLog[]
+
+  @@unique([schoolId, sessionId, studentId])
+  @@index([schoolId, studentId])
+}
+
+model NotificationDeliveryLog {
+  id                 String              @id @default(uuid())
+  schoolId           String
+  recipientUserId    String?
+  studentId          String?
+  attendanceRecordId String?
+  channel            NotificationChannel
+  destination        String
+  template           String
+  payload            Json
+  status             NotificationStatus  @default(QUEUED)
+  attempts           Int                 @default(0)
+  lastError          String?
+  sentAt             DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+
+  school           School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  recipient        User?             @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  student          Student?          @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  attendanceRecord AttendanceRecord? @relation(fields: [attendanceRecordId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([schoolId, studentId])
+  @@index([schoolId, status])
 }

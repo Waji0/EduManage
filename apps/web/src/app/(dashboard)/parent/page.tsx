@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { StudentDocumentDto, StudentRecordDto } from '@edumanage/shared';
+import type {
+  NotificationLogDto,
+  StudentAttendanceHistoryDto,
+  StudentDocumentDto,
+  StudentRecordDto,
+} from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +27,9 @@ export default function ParentDashboardPage() {
   );
   const [student, setStudent] = useState<StudentRecordDto | null>(null);
   const [documents, setDocuments] = useState<StudentDocumentDto[]>([]);
+  const [attendance, setAttendance] =
+    useState<StudentAttendanceHistoryDto | null>(null);
+  const [alerts, setAlerts] = useState<NotificationLogDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const activeChildId = selectedChildId ?? childrenList[0]?.id ?? null;
@@ -32,17 +40,27 @@ export default function ParentDashboardPage() {
     Promise.all([
       apiFetch<StudentRecordDto>(`/sis/students/${activeChildId}`),
       apiFetch<StudentDocumentDto[]>(`/sis/students/${activeChildId}/documents`),
+      apiFetch<StudentAttendanceHistoryDto>(
+        `/attendance/students/${activeChildId}`,
+      ),
+      apiFetch<NotificationLogDto[]>(
+        `/notifications/logs?studentId=${encodeURIComponent(activeChildId)}&limit=10`,
+      ),
     ])
-      .then(([profile, docs]) => {
+      .then(([profile, docs, att, notif]) => {
         if (!active) return;
         setStudent(profile);
         setDocuments(docs);
+        setAttendance(att);
+        setAlerts(notif.filter((n) => n.channel === 'IN_APP'));
         setError(null);
       })
       .catch((err: unknown) => {
         if (active) {
           setStudent(null);
           setDocuments([]);
+          setAttendance(null);
+          setAlerts([]);
           setError(err instanceof Error ? err.message : 'Unable to load child');
         }
       });
@@ -56,8 +74,8 @@ export default function ParentDashboardPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Parent Portal</h1>
         <p className="text-sm text-muted-foreground">
-          Switch between your verified children to view enrollment, medical
-          flags, and private signed-URL documents.
+          Switch between your verified children to view today&apos;s attendance,
+          alerts, profile details, and private documents.
         </p>
       </div>
 
@@ -144,6 +162,84 @@ export default function ParentDashboardPage() {
                         </ul>
                       </div>
                     )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                  <div>
+                    <CardTitle>Attendance Summary</CardTitle>
+                    <CardDescription>
+                      Today:{' '}
+                      <strong>{attendance?.todayStatus ?? 'Not marked yet'}</strong>
+                    </CardDescription>
+                  </div>
+                  <Badge
+                    variant={
+                      (attendance?.attendancePercentage ?? 100) < 75
+                        ? 'destructive'
+                        : 'secondary'
+                    }
+                  >
+                    {attendance?.attendancePercentage ?? 100}%
+                  </Badge>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                    <span>Present: {attendance?.presentDays ?? 0}</span>
+                    <span>Absent: {attendance?.absentDays ?? 0}</span>
+                    <span>Late: {attendance?.lateDays ?? 0}</span>
+                    <span>Total: {attendance?.totalDays ?? 0}</span>
+                  </div>
+                  {(attendance?.recentRecords.length ?? 0) > 0 && (
+                    <div className="space-y-1">
+                      {attendance?.recentRecords.slice(0, 5).map((r) => (
+                        <div
+                          key={r.id}
+                          className="flex items-center justify-between rounded border px-2 py-1 text-xs"
+                        >
+                          <span className="font-mono">{r.date}</span>
+                          <Badge
+                            variant={
+                              r.status === 'ABSENT' ? 'destructive' : 'outline'
+                            }
+                          >
+                            {r.status}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Absence &amp; School Alerts ({alerts.length})</CardTitle>
+                  <CardDescription>
+                    Delivered asynchronously via BullMQ.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  {alerts.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      No alerts for this child yet.
+                    </p>
+                  ) : (
+                    alerts.map((al) => (
+                      <div key={al.id} className="rounded-md border p-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-medium">
+                            {String(al.payload['subject'] ?? al.template)}
+                          </span>
+                          <Badge variant="outline">{al.status}</Badge>
+                        </div>
+                        <p className="mt-1 text-muted-foreground">
+                          {String(al.payload['body'] ?? '')}
+                        </p>
+                      </div>
+                    ))
+                  )}
                 </CardContent>
               </Card>
 

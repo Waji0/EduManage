@@ -2,9 +2,11 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { StorageModule } from './common/storage/storage.module.js';
+import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
+import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { SchoolSetupModule } from './modules/school-setup/school-setup.module.js';
 import { SisModule } from './modules/sis/sis.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -21,6 +23,8 @@ import { RedisModule } from './redis/redis.module.js';
     GuardianshipsModule,
     SchoolSetupModule,
     SisModule,
+    NotificationsModule,
+    AttendanceModule,
   ],
   controllers: [AppController],
 })
