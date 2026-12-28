@@ -90,6 +90,19 @@ enum DayOfWeek {
   SATURDAY
 }
 
+enum ExamWorkflowStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  PUBLISHED
+}
+
+enum MarkStatus {
+  PRESENT
+  ABSENT
+  EXEMPT
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -118,6 +131,10 @@ model School {
   notificationLogs      NotificationDeliveryLog[]
   timetableSlots        TimetableSlot[]
   homeworkEntries       HomeworkEntry[]
+  gradingSchemes        GradingScheme[]
+  examTerms             ExamTerm[]
+  examPapers            ExamSubjectPaper[]
+  studentMarks          StudentMark[]
 }
 
 model User {
@@ -150,6 +167,7 @@ model User {
   notificationsReceived NotificationDeliveryLog[] @relation("NotificationRecipient")
   timetableSlots        TimetableSlot[]           @relation("TimetableTeacher")
   homeworkEntries       HomeworkEntry[]           @relation("HomeworkTeacher")
+  marksEntered          StudentMark[]             @relation("MarksEnteredBy")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -194,6 +212,7 @@ model AcademicYear {
   attendanceSessions    AttendanceSession[]
   timetableSlots        TimetableSlot[]
   homeworkEntries       HomeworkEntry[]
+  examTerms             ExamTerm[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -235,6 +254,7 @@ model ClassSection {
   attendanceSessions    AttendanceSession[]
   timetableSlots        TimetableSlot[]
   homeworkEntries       HomeworkEntry[]
+  examPapers            ExamSubjectPaper[]
 
   @@unique([schoolId, academicYearId, gradeName, sectionName])
   @@index([schoolId, academicYearId])
@@ -255,6 +275,7 @@ model Subject {
   attendanceSessions AttendanceSession[]
   timetableSlots     TimetableSlot[]
   homeworkEntries    HomeworkEntry[]
+  examPapers         ExamSubjectPaper[]
 
   @@unique([schoolId, code])
   @@index([schoolId])
@@ -323,6 +344,7 @@ model Student {
   admissionApplications AdmissionApplication[]
   attendanceRecords     AttendanceRecord[]
   notificationLogs      NotificationDeliveryLog[]
+  studentMarks          StudentMark[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
@@ -569,4 +591,91 @@ model HomeworkEntry {
 
   @@index([schoolId, classSectionId, assignedDate])
   @@index([schoolId, teacherUserId, assignedDate])
+}
+
+model GradingScheme {
+  id        String   @id @default(uuid())
+  schoolId  String
+  name      String
+  isDefault Boolean  @default(false)
+  bands     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school    School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  examTerms ExamTerm[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId, isDefault])
+}
+
+model ExamTerm {
+  id               String             @id @default(uuid())
+  schoolId         String
+  academicYearId   String
+  gradingSchemeId  String
+  name             String
+  weightagePercent Int                @default(100)
+  startDate        DateTime           @db.Date
+  endDate          DateTime           @db.Date
+  status           ExamWorkflowStatus @default(DRAFT)
+  publishedAt      DateTime?
+  publishedById    String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  school        School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear  AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  gradingScheme GradingScheme      @relation(fields: [gradingSchemeId], references: [id], onDelete: Restrict)
+  papers        ExamSubjectPaper[]
+
+  @@unique([schoolId, academicYearId, name])
+  @@index([schoolId, academicYearId, status])
+}
+
+model ExamSubjectPaper {
+  id             String             @id @default(uuid())
+  schoolId       String
+  examTermId     String
+  classSectionId String
+  subjectId      String
+  maxMarks       Int                @default(100)
+  passingMarks   Int                @default(40)
+  examDate       DateTime?          @db.Date
+  workflowStatus ExamWorkflowStatus @default(DRAFT)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  examTerm     ExamTerm      @relation(fields: [examTermId], references: [id], onDelete: Cascade)
+  classSection ClassSection  @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
+  subject      Subject       @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  marks        StudentMark[]
+
+  @@unique([schoolId, examTermId, classSectionId, subjectId])
+  @@index([schoolId, examTermId])
+  @@index([schoolId, classSectionId])
+}
+
+model StudentMark {
+  id                String     @id @default(uuid())
+  schoolId          String
+  examPaperId       String
+  studentId         String
+  markStatus        MarkStatus @default(PRESENT)
+  marksObtained     Float?
+  coScholasticGrade String?
+  remarks           String?
+  enteredByUserId   String
+  updatedByUserId   String?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  school    School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  examPaper ExamSubjectPaper @relation(fields: [examPaperId], references: [id], onDelete: Cascade)
+  student   Student          @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  enteredBy User             @relation("MarksEnteredBy", fields: [enteredByUserId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, examPaperId, studentId])
+  @@index([schoolId, studentId])
 }

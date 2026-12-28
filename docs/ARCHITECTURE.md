@@ -81,3 +81,4 @@ flowchart LR
 - [Phase 2 — School Setup, Academic Calendar & SIS](./phases/phase-2-school-setup-sis.md) ✅ Complete
 - [Phase 3 — Attendance & Async BullMQ Notifications](./phases/phase-3-attendance-notifications.md) ✅ Complete
 - [Phase 4 — Timetable & Daily Homework / Diary](./phases/phase-4-timetable-homework.md) ✅ Complete
+- [Phase 5 — Examinations, Gradebook & Playwright PDF Report Cards](./phases/phase-5-exams-gradebook-pdf.md) ✅ Complete

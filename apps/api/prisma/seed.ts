@@ -558,6 +558,81 @@ async function main(): Promise<void> {
         },
       });
     }
+
+    // Phase 5: Default Pakistan K-12 Grading Scheme + Mid-Term Exam Term & Papers
+    const gradingScheme = await prisma.gradingScheme.upsert({
+      where: {
+        schoolId_name: {
+          schoolId: demoSchool.id,
+          name: 'Pakistan Standard K-12 Grading',
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        name: 'Pakistan Standard K-12 Grading',
+        isDefault: true,
+        bands: [
+          { minPercent: 90, maxPercent: 100, grade: 'A+', gpa: 4.0, remark: 'Outstanding' },
+          { minPercent: 80, maxPercent: 89.99, grade: 'A', gpa: 3.7, remark: 'Excellent' },
+          { minPercent: 70, maxPercent: 79.99, grade: 'B', gpa: 3.0, remark: 'Very Good' },
+          { minPercent: 60, maxPercent: 69.99, grade: 'C', gpa: 2.3, remark: 'Good' },
+          { minPercent: 50, maxPercent: 59.99, grade: 'D', gpa: 1.7, remark: 'Satisfactory' },
+          { minPercent: 0, maxPercent: 49.99, grade: 'F', gpa: 0.0, remark: 'Needs Improvement' },
+        ],
+      },
+    });
+
+    const midTerm = await prisma.examTerm.upsert({
+      where: {
+        schoolId_academicYearId_name: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          name: 'Mid-Term Examination 2026',
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        gradingSchemeId: gradingScheme.id,
+        name: 'Mid-Term Examination 2026',
+        weightagePercent: 40,
+        startDate: new Date('2026-12-10'),
+        endDate: new Date('2026-12-20'),
+        status: 'DRAFT',
+      },
+    });
+
+    const artId = subjectMap.get('ART');
+    const paperSubjects = [
+      { subjectId: mathId, maxMarks: 100, passingMarks: 40 },
+      ...(engId ? [{ subjectId: engId, maxMarks: 100, passingMarks: 40 }] : []),
+      ...(artId ? [{ subjectId: artId, maxMarks: 50, passingMarks: 20 }] : []),
+    ];
+
+    for (const ps of paperSubjects) {
+      await prisma.examSubjectPaper.upsert({
+        where: {
+          schoolId_examTermId_classSectionId_subjectId: {
+            schoolId: demoSchool.id,
+            examTermId: midTerm.id,
+            classSectionId: grade5A.id,
+            subjectId: ps.subjectId,
+          },
+        },
+        update: {},
+        create: {
+          schoolId: demoSchool.id,
+          examTermId: midTerm.id,
+          classSectionId: grade5A.id,
+          subjectId: ps.subjectId,
+          maxMarks: ps.maxMarks,
+          passingMarks: ps.passingMarks,
+          workflowStatus: 'DRAFT',
+        },
+      });
+    }
   }
 
   // Guardianships

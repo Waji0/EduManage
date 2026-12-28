@@ -7,6 +7,7 @@ import type {
   StudentAttendanceHistoryDto,
   StudentDocumentDto,
   StudentRecordDto,
+  StudentReportCardDto,
   TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
@@ -18,7 +19,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { apiFetch } from '@/lib/api-client';
+import { apiDownloadBlob, apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
 export default function ParentDashboardPage() {
@@ -34,6 +35,7 @@ export default function ParentDashboardPage() {
   const [alerts, setAlerts] = useState<NotificationLogDto[]>([]);
   const [homework, setHomework] = useState<HomeworkEntryDto[]>([]);
   const [timetable, setTimetable] = useState<TimetableSlotDto[]>([]);
+  const [reportCards, setReportCards] = useState<StudentReportCardDto[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const activeChildId = selectedChildId ?? childrenList[0]?.id ?? null;
@@ -52,8 +54,11 @@ export default function ParentDashboardPage() {
       ),
       apiFetch<HomeworkEntryDto[]>(`/homework/students/${activeChildId}`),
       apiFetch<TimetableSlotDto[]>(`/timetable/students/${activeChildId}`),
+      apiFetch<StudentReportCardDto[]>(
+        `/exams/students/${activeChildId}/report-cards`,
+      ),
     ])
-      .then(([profile, docs, att, notif, hw, tt]) => {
+      .then(([profile, docs, att, notif, hw, tt, cards]) => {
         if (!active) return;
         setStudent(profile);
         setDocuments(docs);
@@ -61,6 +66,7 @@ export default function ParentDashboardPage() {
         setAlerts(notif.filter((n) => n.channel === 'IN_APP'));
         setHomework(hw);
         setTimetable(tt);
+        setReportCards(cards);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -71,6 +77,7 @@ export default function ParentDashboardPage() {
           setAlerts([]);
           setHomework([]);
           setTimetable([]);
+          setReportCards([]);
           setError(err instanceof Error ? err.message : 'Unable to load child');
         }
       });
@@ -219,6 +226,92 @@ export default function ParentDashboardPage() {
                         </div>
                       ))}
                     </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Published Report Cards ({reportCards.length})</CardTitle>
+                  <CardDescription>
+                    Official results published by the school administration.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  {reportCards.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      No published report cards available yet.
+                    </p>
+                  ) : (
+                    reportCards.map((card) => (
+                      <div
+                        key={card.examTermId}
+                        className="rounded-md border p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-medium">{card.examTermName}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {card.totalObtainedMarks}/{card.totalMaxMarks} (
+                              {card.overallPercentage}%) · Grade{' '}
+                              <strong>{card.overallGrade}</strong> (GPA{' '}
+                              {card.overallGpa.toFixed(1)})
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <Badge
+                              variant={
+                                card.result === 'PASS'
+                                  ? 'default'
+                                  : 'destructive'
+                              }
+                            >
+                              {card.result}
+                            </Badge>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={async () => {
+                                try {
+                                  const blob = await apiDownloadBlob(
+                                    `/exams/terms/${card.examTermId}/students/${card.student.id}/report-card.pdf`,
+                                  );
+                                  const url = URL.createObjectURL(blob);
+                                  window.open(url, '_blank', 'noopener');
+                                } catch (err) {
+                                  setError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Failed to download PDF',
+                                  );
+                                }
+                              }}
+                            >
+                              Download PDF
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="space-y-1">
+                          {card.subjects.map((sub) => (
+                            <div
+                              key={sub.subjectCode}
+                              className="flex items-center justify-between text-xs text-muted-foreground"
+                            >
+                              <span>{sub.subjectName}</span>
+                              <span>
+                                {sub.isCoScholastic
+                                  ? sub.coScholasticGrade
+                                  : sub.markStatus === 'ABSENT'
+                                    ? 'AB'
+                                    : sub.markStatus === 'EXEMPT'
+                                      ? 'EX'
+                                      : `${sub.marksObtained}/${sub.maxMarks} (${sub.grade})`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))
                   )}
                 </CardContent>
               </Card>

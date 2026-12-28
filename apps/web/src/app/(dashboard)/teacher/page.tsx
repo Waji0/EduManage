@@ -4,8 +4,11 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AttendanceSheetDto,
   AttendanceStatus,
+  ExamPaperDto,
   HomeworkEntryDto,
   MarkAttendanceResultDto,
+  MarkSheetDto,
+  MarkStatus,
   MonthlyAttendanceReportDto,
   StudentRecordDto,
   SubjectDto,
@@ -67,6 +70,15 @@ export default function TeacherDashboardPage() {
   const [mySchedule, setMySchedule] = useState<TimetableSlotDto[]>([]);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [homeworkList, setHomeworkList] = useState<HomeworkEntryDto[]>([]);
+  const [examPapers, setExamPapers] = useState<ExamPaperDto[]>([]);
+  const [selectedPaperId, setSelectedPaperId] = useState<string>('');
+  const [markSheet, setMarkSheet] = useState<MarkSheetDto | null>(null);
+  const [markDrafts, setMarkDrafts] = useState<
+    Record<
+      string,
+      { markStatus: MarkStatus; marksObtained: string; coScholasticGrade: string }
+    >
+  >({});
 
   // Post Homework form state
   const [hwSubjectId, setHwSubjectId] = useState('');
@@ -91,14 +103,17 @@ export default function TeacherDashboardPage() {
       apiFetch<TimetableSlotDto[]>('/timetable/my-schedule'),
       apiFetch<SubjectDto[]>('/school-setup/subjects'),
       apiFetch<HomeworkEntryDto[]>('/homework'),
+      apiFetch<ExamPaperDto[]>('/exams/papers'),
     ])
-      .then(([ta, stu, sched, subs, hw]) => {
+      .then(([ta, stu, sched, subs, hw, papers]) => {
         if (!active) return;
         setAssignments(ta);
         setStudents(stu);
         setMySchedule(sched);
         setSubjects(subs);
         setHomeworkList(hw);
+        setExamPapers(papers);
+        if (papers[0]) setSelectedPaperId((prev) => prev || papers[0].id);
         if (subs[0]) setHwSubjectId((prev) => prev || subs[0].id);
         const firstHomeroom =
           ta.find((a) => a.assignmentRole === 'CLASS_TEACHER')?.classSection
@@ -191,6 +206,89 @@ export default function TeacherDashboardPage() {
       active = false;
     };
   }, [selectedSectionId, reportMonth]);
+
+  useEffect(() => {
+    if (!selectedPaperId) return;
+    let active = true;
+    apiFetch<MarkSheetDto>(`/exams/papers/${selectedPaperId}/marks`)
+      .then((data) => {
+        if (!active) return;
+        setMarkSheet(data);
+        const drafts: Record<
+          string,
+          { markStatus: MarkStatus; marksObtained: string; coScholasticGrade: string }
+        > = {};
+        for (const row of data.rows) {
+          drafts[row.studentId] = {
+            markStatus: row.markStatus,
+            marksObtained:
+              row.marksObtained !== null ? String(row.marksObtained) : '',
+            coScholasticGrade: row.coScholasticGrade ?? '',
+          };
+        }
+        setMarkDrafts(drafts);
+      })
+      .catch(() => {
+        if (active) setMarkSheet(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedPaperId]);
+
+  const handleSaveMarks = async (andSubmit: boolean) => {
+    if (!markSheet) return;
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const entries = markSheet.rows.map((row) => {
+        const d = markDrafts[row.studentId] ?? {
+          markStatus: 'PRESENT' as MarkStatus,
+          marksObtained: '',
+          coScholasticGrade: '',
+        };
+        return {
+          studentId: row.studentId,
+          markStatus: d.markStatus,
+          marksObtained:
+            d.markStatus === 'PRESENT' &&
+            !markSheet.paper.subject.isCoScholastic &&
+            d.marksObtained !== ''
+              ? Number(d.marksObtained)
+              : null,
+          coScholasticGrade: markSheet.paper.subject.isCoScholastic
+            ? d.coScholasticGrade || 'A'
+            : null,
+        };
+      });
+
+      await apiFetch(`/exams/papers/${markSheet.paper.id}/marks`, {
+        method: 'POST',
+        body: JSON.stringify({ entries }),
+      });
+
+      if (andSubmit) {
+        await apiFetch(`/exams/papers/${markSheet.paper.id}/submit`, {
+          method: 'PATCH',
+        });
+        setNotice('Marks saved and submitted for Admin approval (paper locked).');
+      } else {
+        setNotice('Draft marks saved.');
+      }
+
+      const [updatedSheet, updatedPapers] = await Promise.all([
+        apiFetch<MarkSheetDto>(`/exams/papers/${markSheet.paper.id}/marks`),
+        apiFetch<ExamPaperDto[]>('/exams/papers'),
+      ]);
+      setMarkSheet(updatedSheet);
+      setExamPapers(updatedPapers);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save marks');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handlePostHomework = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -286,6 +384,7 @@ export default function TeacherDashboardPage() {
       <Tabs defaultValue="attendance" className="w-full">
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="attendance">Mark Attendance</TabsTrigger>
+          <TabsTrigger value="gradebook">Gradebook / Marks</TabsTrigger>
           <TabsTrigger value="homework">Daily Homework / Diary</TabsTrigger>
           <TabsTrigger value="timetable">My Timetable</TabsTrigger>
           <TabsTrigger value="reports">Monthly &amp; Defaulters</TabsTrigger>
@@ -409,7 +508,186 @@ export default function TeacherDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: DAILY HOMEWORK / DIARY */}
+        {/* TAB 2: GRADEBOOK / MARKS ENTRY */}
+        <TabsContent value="gradebook" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Gradebook &amp; Marks Entry</CardTitle>
+                <CardDescription>
+                  Enter numeric marks (or toggle AB / EX) and submit for Admin
+                  approval.
+                </CardDescription>
+              </div>
+              <select
+                className="rounded-md border bg-background px-3 py-2 text-sm"
+                value={selectedPaperId}
+                onChange={(e) => setSelectedPaperId(e.target.value)}
+              >
+                {examPapers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.examTermName} — {p.classSection.gradeName}-
+                    {p.classSection.sectionName} {p.subject.name} (
+                    {p.workflowStatus})
+                  </option>
+                ))}
+              </select>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {markSheet ? (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm">
+                    <span>
+                      Max Marks: <strong>{markSheet.paper.maxMarks}</strong> ·
+                      Passing: <strong>{markSheet.paper.passingMarks}</strong>
+                    </span>
+                    <Badge
+                      variant={
+                        markSheet.paper.workflowStatus === 'DRAFT'
+                          ? 'secondary'
+                          : 'default'
+                      }
+                    >
+                      {markSheet.paper.workflowStatus}
+                    </Badge>
+                  </div>
+
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Roll #</TableHead>
+                        <TableHead>Student</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">
+                          {markSheet.paper.subject.isCoScholastic
+                            ? 'Grade (A/B/C)'
+                            : `Marks (0–${markSheet.paper.maxMarks})`}
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {markSheet.rows.map((row) => {
+                        const draft = markDrafts[row.studentId] ?? {
+                          markStatus: 'PRESENT' as MarkStatus,
+                          marksObtained: '',
+                          coScholasticGrade: '',
+                        };
+                        return (
+                          <TableRow key={row.studentId}>
+                            <TableCell>{row.rollNumber}</TableCell>
+                            <TableCell className="font-medium">
+                              {row.fullName}
+                            </TableCell>
+                            <TableCell className="space-x-1">
+                              {(['PRESENT', 'ABSENT', 'EXEMPT'] as MarkStatus[]).map(
+                                (st) => (
+                                  <Button
+                                    key={st}
+                                    size="sm"
+                                    disabled={!markSheet.canEdit}
+                                    variant={
+                                      draft.markStatus === st
+                                        ? st === 'ABSENT'
+                                          ? 'destructive'
+                                          : 'default'
+                                        : 'outline'
+                                    }
+                                    onClick={() =>
+                                      setMarkDrafts((prev) => ({
+                                        ...prev,
+                                        [row.studentId]: {
+                                          ...draft,
+                                          markStatus: st,
+                                        },
+                                      }))
+                                    }
+                                  >
+                                    {st === 'PRESENT'
+                                      ? 'OK'
+                                      : st === 'ABSENT'
+                                        ? 'AB'
+                                        : 'EX'}
+                                  </Button>
+                                ),
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {markSheet.paper.subject.isCoScholastic ? (
+                                <Input
+                                  className="ml-auto w-24 text-right"
+                                  disabled={
+                                    !markSheet.canEdit ||
+                                    draft.markStatus !== 'PRESENT'
+                                  }
+                                  placeholder="A"
+                                  value={draft.coScholasticGrade}
+                                  onChange={(e) =>
+                                    setMarkDrafts((prev) => ({
+                                      ...prev,
+                                      [row.studentId]: {
+                                        ...draft,
+                                        coScholasticGrade: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                />
+                              ) : (
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={markSheet.paper.maxMarks}
+                                  step="0.5"
+                                  className="ml-auto w-28 text-right"
+                                  disabled={
+                                    !markSheet.canEdit ||
+                                    draft.markStatus !== 'PRESENT'
+                                  }
+                                  placeholder="0"
+                                  value={draft.marksObtained}
+                                  onChange={(e) =>
+                                    setMarkDrafts((prev) => ({
+                                      ...prev,
+                                      [row.studentId]: {
+                                        ...draft,
+                                        marksObtained: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                />
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="outline"
+                      disabled={!markSheet.canEdit || submitting}
+                      onClick={() => void handleSaveMarks(false)}
+                    >
+                      Save Draft
+                    </Button>
+                    <Button
+                      disabled={!markSheet.canEdit || submitting}
+                      onClick={() => void handleSaveMarks(true)}
+                    >
+                      Save &amp; Submit for Approval
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  No assigned exam papers available yet.
+                </p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: DAILY HOMEWORK / DIARY */}
         <TabsContent value="homework" className="space-y-4 pt-4">
           <Card>
             <CardHeader>

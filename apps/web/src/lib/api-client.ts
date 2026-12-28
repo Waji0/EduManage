@@ -122,3 +122,25 @@ export async function apiUpload<T>(path: string, formData: FormData): Promise<T>
   }
   return (await response.json()) as T;
 }
+
+export async function apiDownloadBlob(path: string): Promise<Blob> {
+  const send = (token: string | null) =>
+    fetch(`${API_BASE_URL}${path}`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+
+  let response = await send(inMemoryAccessToken);
+  if (response.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) {
+      response = await send(refreshed.accessToken);
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, await parseErrorMessage(response));
+  }
+  return response.blob();
+}

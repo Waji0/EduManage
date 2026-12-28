@@ -80,6 +80,17 @@ export const DayOfWeekSchema = z.enum([
 ]);
 export type DayOfWeek = z.infer<typeof DayOfWeekSchema>;
 
+export const ExamWorkflowStatusSchema = z.enum([
+  'DRAFT',
+  'SUBMITTED',
+  'APPROVED',
+  'PUBLISHED',
+]);
+export type ExamWorkflowStatus = z.infer<typeof ExamWorkflowStatusSchema>;
+
+export const MarkStatusSchema = z.enum(['PRESENT', 'ABSENT', 'EXEMPT']);
+export type MarkStatus = z.infer<typeof MarkStatusSchema>;
+
 /**
  * Default regional constants for Pakistan-first deployment
  */
@@ -722,6 +733,174 @@ export interface HomeworkEntryDto {
     signedDownloadUrl: string;
   } | null;
   createdAt: string;
+}
+
+/**
+ * Phase 5: Examinations, Gradebook & Report Cards schemas and DTOs
+ */
+export const GradeBandSchema = z.object({
+  minPercent: z.number().min(0).max(100),
+  maxPercent: z.number().min(0).max(100),
+  grade: z.string().trim().min(1).max(8),
+  gpa: z.number().min(0).max(4),
+  remark: z.string().trim().min(1).max(80),
+});
+export type GradeBand = z.infer<typeof GradeBandSchema>;
+
+export const CreateGradingSchemeSchema = z.object({
+  name: z.string().trim().min(3).max(80),
+  isDefault: z.boolean().optional().default(false),
+  bands: z.array(GradeBandSchema).min(2).max(12),
+});
+export type CreateGradingSchemeInput = z.infer<typeof CreateGradingSchemeSchema>;
+
+export const CreateExamTermSchema = z
+  .object({
+    academicYearId: z.string().uuid(),
+    gradingSchemeId: z.string().uuid(),
+    name: z.string().trim().min(3).max(100),
+    weightagePercent: z.coerce.number().int().min(1).max(100).default(100),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  })
+  .refine((d) => d.endDate >= d.startDate, {
+    message: 'endDate must be on or after startDate',
+    path: ['endDate'],
+  });
+export type CreateExamTermInput = z.infer<typeof CreateExamTermSchema>;
+
+export const CreateExamPaperSchema = z
+  .object({
+    classSectionId: z.string().uuid(),
+    subjectId: z.string().uuid(),
+    maxMarks: z.coerce.number().int().min(1).max(1000).default(100),
+    passingMarks: z.coerce.number().int().min(0).max(1000).default(40),
+    examDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .nullable(),
+  })
+  .refine((d) => d.passingMarks <= d.maxMarks, {
+    message: 'passingMarks cannot exceed maxMarks',
+    path: ['passingMarks'],
+  });
+export type CreateExamPaperInput = z.infer<typeof CreateExamPaperSchema>;
+
+export const StudentMarkEntrySchema = z.object({
+  studentId: z.string().uuid(),
+  markStatus: MarkStatusSchema.default('PRESENT'),
+  marksObtained: z.number().min(0).max(1000).optional().nullable(),
+  coScholasticGrade: z.string().trim().max(12).optional().nullable(),
+  remarks: z.string().trim().max(200).optional().nullable(),
+});
+export type StudentMarkEntryInput = z.infer<typeof StudentMarkEntrySchema>;
+
+export const UpsertMarksSchema = z.object({
+  entries: z.array(StudentMarkEntrySchema).min(1),
+  overrideReason: z.string().trim().min(5).max(300).optional(),
+});
+export type UpsertMarksInput = z.infer<typeof UpsertMarksSchema>;
+
+export interface GradingSchemeDto {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  bands: GradeBand[];
+}
+
+export interface ExamTermDto {
+  id: string;
+  academicYearId: string;
+  gradingSchemeId: string;
+  name: string;
+  weightagePercent: number;
+  startDate: string;
+  endDate: string;
+  status: ExamWorkflowStatus;
+  publishedAt: string | null;
+  paperCount: number;
+}
+
+export interface ExamPaperDto {
+  id: string;
+  examTermId: string;
+  examTermName: string;
+  examTermStatus: ExamWorkflowStatus;
+  classSection: { id: string; gradeName: string; sectionName: string };
+  subject: {
+    id: string;
+    code: string;
+    name: string;
+    isCoScholastic: boolean;
+  };
+  maxMarks: number;
+  passingMarks: number;
+  examDate: string | null;
+  workflowStatus: ExamWorkflowStatus;
+  enteredCount: number;
+}
+
+export interface MarkSheetRowDto {
+  studentId: string;
+  admissionNo: string;
+  fullName: string;
+  rollNumber: number;
+  markStatus: MarkStatus;
+  marksObtained: number | null;
+  coScholasticGrade: string | null;
+  remarks: string | null;
+}
+
+export interface MarkSheetDto {
+  paper: ExamPaperDto;
+  canEdit: boolean;
+  rows: MarkSheetRowDto[];
+}
+
+export interface ReportCardSubjectRowDto {
+  subjectCode: string;
+  subjectName: string;
+  isCoScholastic: boolean;
+  maxMarks: number;
+  passingMarks: number;
+  markStatus: MarkStatus;
+  marksObtained: number | null;
+  coScholasticGrade: string | null;
+  percentage: number | null;
+  grade: string;
+  passed: boolean;
+  remarks: string | null;
+}
+
+export interface StudentReportCardDto {
+  schoolName: string;
+  academicYearName: string;
+  examTermId: string;
+  examTermName: string;
+  examTermStatus: ExamWorkflowStatus;
+  publishedAt: string | null;
+  student: {
+    id: string;
+    admissionNo: string;
+    fullName: string;
+    gradeName: string;
+    sectionName: string;
+    rollNumber: number;
+  };
+  subjects: ReportCardSubjectRowDto[];
+  totalMaxMarks: number;
+  totalObtainedMarks: number;
+  overallPercentage: number;
+  overallGrade: string;
+  overallGpa: number;
+  overallRemark: string;
+  result: 'PASS' | 'FAIL';
+  attendanceSummary: {
+    totalDays: number;
+    presentDays: number;
+    percentage: number;
+  };
 }
 
 export interface ApiResponse<T> {

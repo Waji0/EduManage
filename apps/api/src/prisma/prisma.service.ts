@@ -22,6 +22,10 @@ const TENANT_MODELS = new Set([
   'NotificationDeliveryLog',
   'TimetableSlot',
   'HomeworkEntry',
+  'GradingScheme',
+  'ExamTerm',
+  'ExamSubjectPaper',
+  'StudentMark',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

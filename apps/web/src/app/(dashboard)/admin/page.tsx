@@ -9,6 +9,8 @@ import type {
   ClassSectionDto,
   CsvImportResult,
   DayOfWeek,
+  ExamPaperDto,
+  ExamTermDto,
   GuardianshipRecord,
   NotificationLogDto,
   StaffMemberDto,
@@ -59,6 +61,8 @@ export default function AdminDashboardPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [notifLogs, setNotifLogs] = useState<NotificationLogDto[]>([]);
   const [timetableSlots, setTimetableSlots] = useState<TimetableSlotDto[]>([]);
+  const [examTerms, setExamTerms] = useState<ExamTermDto[]>([]);
+  const [examPapers, setExamPapers] = useState<ExamPaperDto[]>([]);
 
   // Timetable builder form state
   const [ttClassId, setTtClassId] = useState('');
@@ -97,7 +101,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt] = await Promise.all([
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep] = await Promise.all([
         apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
         apiFetch<ClassSectionDto[]>('/school-setup/classes'),
         apiFetch<SubjectDto[]>('/school-setup/subjects'),
@@ -110,6 +114,8 @@ export default function AdminDashboardPage() {
         apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
         apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
         apiFetch<TimetableSlotDto[]>('/timetable/slots'),
+        apiFetch<ExamTermDto[]>('/exams/terms'),
+        apiFetch<ExamPaperDto[]>('/exams/papers'),
       ]);
       setYears(y);
       setClasses(c);
@@ -123,6 +129,8 @@ export default function AdminDashboardPage() {
       setAuditLogs(a);
       setNotifLogs(n);
       setTimetableSlots(tt);
+      setExamTerms(et);
+      setExamPapers(ep);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
@@ -144,8 +152,10 @@ export default function AdminDashboardPage() {
       apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
       apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
       apiFetch<TimetableSlotDto[]>('/timetable/slots'),
+      apiFetch<ExamTermDto[]>('/exams/terms'),
+      apiFetch<ExamPaperDto[]>('/exams/papers'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -159,6 +169,8 @@ export default function AdminDashboardPage() {
         setAuditLogs(a);
         setNotifLogs(n);
         setTimetableSlots(tt);
+        setExamTerms(et);
+        setExamPapers(ep);
         if (c[0]) setTtClassId((prev) => prev || c[0].id);
         if (s[0]) setTtSubjectId((prev) => prev || s[0].id);
         const firstTeacher = st.find((m) => m.user.role === 'TEACHER');
@@ -175,6 +187,37 @@ export default function AdminDashboardPage() {
   }, []);
 
   const currentYear = years.find((y) => y.isCurrent) ?? years[0];
+
+  const handlePaperWorkflow = async (
+    paperId: string,
+    action: 'approve' | 'reopen',
+  ) => {
+    setBusyId(paperId);
+    setError(null);
+    try {
+      await apiFetch(`/exams/papers/${paperId}/${action}`, { method: 'PATCH' });
+      setNotice(`Exam paper ${action === 'approve' ? 'approved' : 'reopened'}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to ${action} paper`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePublishTerm = async (termId: string) => {
+    setBusyId(termId);
+    setError(null);
+    try {
+      await apiFetch(`/exams/terms/${termId}/publish`, { method: 'PATCH' });
+      setNotice('Exam term published! Verified parents can now view and download PDF report cards.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to publish term');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handleCreateTimetableSlot = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -365,6 +408,7 @@ export default function AdminDashboardPage() {
       <Tabs defaultValue="sis" className="w-full">
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="sis">Admissions &amp; SIS</TabsTrigger>
+          <TabsTrigger value="exams">Exams &amp; Results</TabsTrigger>
           <TabsTrigger value="timetable">Timetable</TabsTrigger>
           <TabsTrigger value="setup">School Setup &amp; Calendar</TabsTrigger>
           <TabsTrigger value="staff">Staff &amp; Assignments</TabsTrigger>
@@ -539,7 +583,129 @@ export default function AdminDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: TIMETABLE BUILDER WITH 3-WAY CLASH DETECTION */}
+        {/* TAB 2: EXAMS & RESULTS APPROVAL / PUBLISH */}
+        <TabsContent value="exams" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Exam Terms ({examTerms.length})</CardTitle>
+              <CardDescription>
+                Publishing a term locks all subject papers and makes A4 PDF
+                report cards visible exclusively to verified parents.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Exam Term</TableHead>
+                    <TableHead>Dates</TableHead>
+                    <TableHead>Weightage</TableHead>
+                    <TableHead>Papers</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {examTerms.map((term) => (
+                    <TableRow key={term.id}>
+                      <TableCell className="font-medium">{term.name}</TableCell>
+                      <TableCell className="font-mono text-xs">
+                        {term.startDate} → {term.endDate}
+                      </TableCell>
+                      <TableCell>{term.weightagePercent}%</TableCell>
+                      <TableCell>{term.paperCount}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            term.status === 'PUBLISHED' ? 'default' : 'secondary'
+                          }
+                        >
+                          {term.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {term.status !== 'PUBLISHED' && (
+                          <Button
+                            size="sm"
+                            disabled={busyId === term.id}
+                            onClick={() => void handlePublishTerm(term.id)}
+                          >
+                            Publish to Parents
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Subject Papers Workflow ({examPapers.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Term</TableHead>
+                    <TableHead>Class</TableHead>
+                    <TableHead>Subject</TableHead>
+                    <TableHead>Marks Entered</TableHead>
+                    <TableHead>Workflow</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {examPapers.map((p) => (
+                    <TableRow key={p.id}>
+                      <TableCell className="text-xs">{p.examTermName}</TableCell>
+                      <TableCell>
+                        {p.classSection.gradeName} - {p.classSection.sectionName}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {p.subject.name} (Max {p.maxMarks})
+                      </TableCell>
+                      <TableCell>{p.enteredCount}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline">{p.workflowStatus}</Badge>
+                      </TableCell>
+                      <TableCell className="space-x-2 text-right">
+                        {p.workflowStatus === 'SUBMITTED' && (
+                          <Button
+                            size="sm"
+                            disabled={busyId === p.id}
+                            onClick={() =>
+                              void handlePaperWorkflow(p.id, 'approve')
+                            }
+                          >
+                            Approve
+                          </Button>
+                        )}
+                        {(p.workflowStatus === 'SUBMITTED' ||
+                          p.workflowStatus === 'APPROVED') && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyId === p.id}
+                            onClick={() =>
+                              void handlePaperWorkflow(p.id, 'reopen')
+                            }
+                          >
+                            Reopen
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: TIMETABLE BUILDER WITH 3-WAY CLASH DETECTION */}
         <TabsContent value="timetable" className="space-y-6 pt-4">
           <Card>
             <CardHeader>
