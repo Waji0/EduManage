@@ -10,7 +10,9 @@ import { ExamsModule } from './modules/exams/exams.module.js';
 import { FeesModule } from './modules/fees/fees.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
 import { HomeworkModule } from './modules/homework/homework.module.js';
+import { NoticesModule } from './modules/notices/notices.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 import { SchoolSetupModule } from './modules/school-setup/school-setup.module.js';
 import { SisModule } from './modules/sis/sis.module.js';
 import { TimetableModule } from './modules/timetable/timetable.module.js';
@@ -35,6 +37,8 @@ import { RedisModule } from './redis/redis.module.js';
     HomeworkModule,
     ExamsModule,
     FeesModule,
+    NoticesModule,
+    ReportsModule,
   ],
   controllers: [AppController],
 })

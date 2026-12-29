@@ -34,6 +34,8 @@ const TENANT_MODELS = new Set([
   'FeePayment',
   'FeePaymentAllocation',
   'FinancialLedgerEntry',
+  'Notice',
+  'NoticeAcknowledgement',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

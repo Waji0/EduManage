@@ -31,6 +31,12 @@ async function main(): Promise<void> {
       name: 'Beacon Crescent School',
       currency: 'PKR',
       timezone: 'Asia/Karachi',
+      address: '14-B Gulberg III, Lahore, Pakistan',
+      phone: '+924235710000',
+      email: 'office@demo.edu.pk',
+      motto: 'Excellence Through Character & Knowledge',
+      attendanceDefaulterThreshold: 75,
+      primaryColor: '#1e3a8a',
     },
   });
 
@@ -795,6 +801,26 @@ async function main(): Promise<void> {
           amountPaisa: 1350000,
           description: 'Invoice INV-2026-0002 (2026-11)',
           actorUserId: demoAccountant.id,
+        },
+      });
+    }
+
+    // Phase 7: Welcome School Notice
+    const existingNotice = await prisma.notice.findFirst({
+      where: {
+        schoolId: demoSchool.id,
+        title: 'Winter Term Schedule & Parent Portal Launch',
+      },
+    });
+    if (!existingNotice) {
+      await prisma.notice.create({
+        data: {
+          schoolId: demoSchool.id,
+          title: 'Winter Term Schedule & Parent Portal Launch',
+          body: 'Dear Parents and Staff, welcome to the EduManage Portal! Daily attendance alerts, homework diary, published report cards, and online PKR fee payments are now live.',
+          priority: 'HIGH',
+          audience: 'ALL',
+          authorUserId: demoAdmin.id,
         },
       });
     }

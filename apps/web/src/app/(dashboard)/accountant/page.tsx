@@ -203,6 +203,24 @@ export default function AccountantDashboardPage() {
     }
   };
 
+  const handleExport = async (path: string, filename: string) => {
+    setBusyId(path);
+    setError(null);
+    try {
+      const blob = await apiDownloadBlob(path);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -218,9 +236,50 @@ export default function AccountantDashboardPage() {
             ({aging?.totalOverdueInvoices ?? 0} overdue)
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void loadAll()}>
-          Refresh
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleExport(
+                '/reports/export/fees.xlsx',
+                'EduManage-Fees-Report.xlsx',
+              )
+            }
+          >
+            Fees .xlsx
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleExport(
+                '/reports/export/fees.pdf',
+                'EduManage-Fees-Report.pdf',
+              )
+            }
+          >
+            Fees .pdf
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleExport(
+                '/reports/export/students.xlsx',
+                'EduManage-Billing-Roster.xlsx',
+              )
+            }
+          >
+            Billing Roster .xlsx
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {error && (

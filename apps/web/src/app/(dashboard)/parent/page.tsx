@@ -7,6 +7,7 @@ import {
   type FeeInvoiceDto,
   type FeePaymentDto,
   type HomeworkEntryDto,
+  type NoticeDto,
   type NotificationLogDto,
   type StudentAttendanceHistoryDto,
   type StudentDocumentDto,
@@ -42,11 +43,57 @@ export default function ParentDashboardPage() {
   const [reportCards, setReportCards] = useState<StudentReportCardDto[]>([]);
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
   const [payments, setPayments] = useState<FeePaymentDto[]>([]);
+  const [notices, setNotices] = useState<NoticeDto[]>([]);
+  const [busyAckId, setBusyAckId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const activeChildId = selectedChildId ?? childrenList[0]?.id ?? null;
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<NoticeDto[]>('/notices')
+      .then((nots) => {
+        if (active) setNotices(nots);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAcknowledgeNotice = async (noticeId: string) => {
+    setBusyAckId(noticeId);
+    try {
+      await apiFetch(`/notices/${noticeId}/acknowledge`, { method: 'POST' });
+      setNotices((prev) =>
+        prev.map((n) =>
+          n.id === noticeId
+            ? {
+                ...n,
+                acknowledgedByMe: true,
+                acknowledgementCount: n.acknowledgedByMe
+                  ? n.acknowledgementCount
+                  : n.acknowledgementCount + 1,
+              }
+            : n,
+        ),
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to acknowledge notice',
+      );
+    } finally {
+      setBusyAckId(null);
+    }
+  };
+
+  const unackedEmergencies = notices.filter(
+    (n) => n.priority === 'EMERGENCY' && !n.acknowledgedByMe,
+  );
 
   useEffect(() => {
     if (!activeChildId) return;
@@ -109,6 +156,29 @@ export default function ParentDashboardPage() {
           alerts, profile details, and private documents.
         </p>
       </div>
+
+      {unackedEmergencies.map((em) => (
+        <div
+          key={em.id}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border-2 border-destructive bg-destructive/10 p-4 text-sm"
+        >
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Badge variant="destructive">EMERGENCY BROADCAST</Badge>
+              <span className="font-bold text-destructive">{em.title}</span>
+            </div>
+            <p className="text-foreground">{em.body}</p>
+          </div>
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={busyAckId === em.id}
+            onClick={() => void handleAcknowledgeNotice(em.id)}
+          >
+            Acknowledge
+          </Button>
+        </div>
+      ))}
 
       {(user?.pendingGuardianshipsCount ?? 0) > 0 && (
         <div className="rounded-md border bg-muted p-3 text-sm">
@@ -553,6 +623,66 @@ export default function ParentDashboardPage() {
                         <span className="text-muted-foreground">
                           {slot.roomNumber ?? slot.teacher.fullName}
                         </span>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>School Notices &amp; Circulars ({notices.length})</CardTitle>
+                  <CardDescription>
+                    Official announcements scoped to your children&apos;s classes.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-sm">
+                  {notices.length === 0 ? (
+                    <p className="text-muted-foreground">
+                      No school notices posted yet.
+                    </p>
+                  ) : (
+                    notices.map((n) => (
+                      <div key={n.id} className="space-y-1 rounded-md border p-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant={
+                                n.priority === 'EMERGENCY'
+                                  ? 'destructive'
+                                  : n.priority === 'HIGH'
+                                    ? 'default'
+                                    : 'secondary'
+                              }
+                            >
+                              {n.priority}
+                            </Badge>
+                            <span className="font-semibold">{n.title}</span>
+                          </div>
+                          {n.acknowledgedByMe ? (
+                            <Badge variant="outline">Acknowledged</Badge>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={busyAckId === n.id}
+                              onClick={() => void handleAcknowledgeNotice(n.id)}
+                            >
+                              Acknowledge
+                            </Button>
+                          )}
+                        </div>
+                        <p className="text-muted-foreground">{n.body}</p>
+                        {n.attachment && (
+                          <a
+                            href={n.attachment.signedDownloadUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-block underline"
+                          >
+                            Attachment: {n.attachment.name}
+                          </a>
+                        )}
                       </div>
                     ))
                   )}

@@ -83,3 +83,4 @@ flowchart LR
 - [Phase 4 — Timetable & Daily Homework / Diary](./phases/phase-4-timetable-homework.md) ✅ Complete
 - [Phase 5 — Examinations, Gradebook & Playwright PDF Report Cards](./phases/phase-5-exams-gradebook-pdf.md) ✅ Complete
 - [Phase 6 — Fees, Immutable Financial Ledger & Stripe Payments](./phases/phase-6-fees-ledger-stripe.md) ✅ Complete
+- [Phase 7 — Notices, Emergency Broadcast, Role Dashboards & Excel/PDF Exports](./phases/phase-7-notices-dashboards-exports.md) ✅ Complete

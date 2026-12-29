@@ -15,7 +15,12 @@ import {
   type ExamTermDto,
   type FeeStructureDto,
   type GuardianshipRecord,
+  type NoticeAudience,
+  type NoticeDto,
+  type NoticePriority,
   type NotificationLogDto,
+  type RoleDashboardDto,
+  type SchoolSettingsDto,
   type StaffMemberDto,
   type StudentConcessionDto,
   type StudentRecordDto,
@@ -50,7 +55,8 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { apiFetch, apiUpload } from '@/lib/api-client';
+import { Textarea } from '@/components/ui/textarea';
+import { apiDownloadBlob, apiFetch, apiUpload } from '@/lib/api-client';
 
 export default function AdminDashboardPage() {
   const [years, setYears] = useState<AcademicYearDto[]>([]);
@@ -70,6 +76,25 @@ export default function AdminDashboardPage() {
   const [feeStructures, setFeeStructures] = useState<FeeStructureDto[]>([]);
   const [concessions, setConcessions] = useState<StudentConcessionDto[]>([]);
   const [duesAging, setDuesAging] = useState<DuesAgingReportDto | null>(null);
+  const [dashboard, setDashboard] = useState<RoleDashboardDto | null>(null);
+  const [notices, setNotices] = useState<NoticeDto[]>([]);
+  const [settings, setSettings] = useState<SchoolSettingsDto | null>(null);
+
+  // Notice / Emergency Broadcast composer
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeBody, setNoticeBody] = useState('');
+  const [noticePriority, setNoticePriority] = useState<NoticePriority>('NORMAL');
+  const [noticeAudience, setNoticeAudience] = useState<NoticeAudience>('ALL');
+  const [noticeClassId, setNoticeClassId] = useState('');
+
+  // School settings form state
+  const [schoolName, setSchoolName] = useState('');
+  const [schoolMotto, setSchoolMotto] = useState('');
+  const [schoolAddress, setSchoolAddress] = useState('');
+  const [schoolPhone, setSchoolPhone] = useState('');
+  const [schoolEmail, setSchoolEmail] = useState('');
+  const [defaulterThreshold, setDefaulterThreshold] = useState('75');
+  const [primaryColor, setPrimaryColor] = useState('#1d4ed8');
 
   // Timetable builder form state
   const [ttClassId, setTtClassId] = useState('');
@@ -108,7 +133,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da] =
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg] =
         await Promise.all([
           apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
           apiFetch<ClassSectionDto[]>('/school-setup/classes'),
@@ -127,6 +152,9 @@ export default function AdminDashboardPage() {
           apiFetch<FeeStructureDto[]>('/fees/structures'),
           apiFetch<StudentConcessionDto[]>('/fees/concessions'),
           apiFetch<DuesAgingReportDto>('/fees/reports/dues-aging'),
+          apiFetch<RoleDashboardDto>('/reports/dashboard'),
+          apiFetch<NoticeDto[]>('/notices'),
+          apiFetch<SchoolSettingsDto>('/school-settings'),
         ]);
       setYears(y);
       setClasses(c);
@@ -145,6 +173,16 @@ export default function AdminDashboardPage() {
       setFeeStructures(fs);
       setConcessions(con);
       setDuesAging(da);
+      setDashboard(dash);
+      setNotices(nots);
+      setSettings(cfg);
+      setSchoolName(cfg.name);
+      setSchoolMotto(cfg.motto ?? '');
+      setSchoolAddress(cfg.address ?? '');
+      setSchoolPhone(cfg.phone ?? '');
+      setSchoolEmail(cfg.email ?? '');
+      setDefaulterThreshold(String(cfg.attendanceDefaulterThreshold));
+      setPrimaryColor(cfg.primaryColor);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
@@ -171,8 +209,11 @@ export default function AdminDashboardPage() {
       apiFetch<FeeStructureDto[]>('/fees/structures'),
       apiFetch<StudentConcessionDto[]>('/fees/concessions'),
       apiFetch<DuesAgingReportDto>('/fees/reports/dues-aging'),
+      apiFetch<RoleDashboardDto>('/reports/dashboard'),
+      apiFetch<NoticeDto[]>('/notices'),
+      apiFetch<SchoolSettingsDto>('/school-settings'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -191,7 +232,20 @@ export default function AdminDashboardPage() {
         setFeeStructures(fs);
         setConcessions(con);
         setDuesAging(da);
-        if (c[0]) setTtClassId((prev) => prev || c[0].id);
+        setDashboard(dash);
+        setNotices(nots);
+        setSettings(cfg);
+        setSchoolName(cfg.name);
+        setSchoolMotto(cfg.motto ?? '');
+        setSchoolAddress(cfg.address ?? '');
+        setSchoolPhone(cfg.phone ?? '');
+        setSchoolEmail(cfg.email ?? '');
+        setDefaulterThreshold(String(cfg.attendanceDefaulterThreshold));
+        setPrimaryColor(cfg.primaryColor);
+        if (c[0]) {
+          setTtClassId((prev) => prev || c[0].id);
+          setNoticeClassId((prev) => prev || c[0].id);
+        }
         if (s[0]) setTtSubjectId((prev) => prev || s[0].id);
         const firstTeacher = st.find((m) => m.user.role === 'TEACHER');
         if (firstTeacher) setTtTeacherId((prev) => prev || firstTeacher.userId);
@@ -205,6 +259,97 @@ export default function AdminDashboardPage() {
       active = false;
     };
   }, []);
+
+  const handleDownloadExport = async (path: string, filename: string) => {
+    setBusyId(path);
+    setError(null);
+    try {
+      const blob = await apiDownloadBlob(path);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handlePublishNotice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('publish-notice');
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiFetch<{ notice: NoticeDto; queuedAlertsCount: number }>(
+        '/notices',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: noticeTitle,
+            body: noticeBody,
+            priority: noticePriority,
+            audience: noticeAudience,
+            classSectionId:
+              noticeAudience === 'CLASS_SECTION' ? noticeClassId : null,
+          }),
+        },
+      );
+      setNoticeTitle('');
+      setNoticeBody('');
+      setNotice(
+        `Published "${res.notice.title}" (${res.notice.priority}). Queued ${res.queuedAlertsCount} BullMQ broadcast alert(s).`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to publish notice');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteNotice = async (id: string) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await apiFetch(`/notices/${id}`, { method: 'DELETE' });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete notice');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyId('save-settings');
+    setError(null);
+    setNotice(null);
+    try {
+      await apiFetch('/school-settings', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: schoolName,
+          motto: schoolMotto || null,
+          address: schoolAddress || null,
+          phone: schoolPhone || null,
+          email: schoolEmail || null,
+          attendanceDefaulterThreshold: Number(defaulterThreshold) || 75,
+          primaryColor,
+        }),
+      });
+      setNotice('School branding & settings saved.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save settings');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const currentYear = years.find((y) => y.isCurrent) ?? years[0];
 
@@ -421,17 +566,118 @@ export default function AdminDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Admin Console</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {settings?.name ?? 'Admin Console'}
+          </h1>
           <p className="text-sm text-muted-foreground">
             Active Academic Year:{' '}
             <strong>{currentYear?.name ?? 'Not configured'}</strong> ·{' '}
             {classes.length} Class Sections · {students.length} Students
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void loadAll()}>
-          Refresh All
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleDownloadExport(
+                '/reports/export/fees.xlsx',
+                'EduManage-Fees-Report.xlsx',
+              )
+            }
+          >
+            Fees .xlsx
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleDownloadExport(
+                '/reports/export/fees.pdf',
+                'EduManage-Fees-Report.pdf',
+              )
+            }
+          >
+            Fees .pdf
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleDownloadExport(
+                '/reports/export/attendance.xlsx',
+                'EduManage-Attendance.xlsx',
+              )
+            }
+          >
+            Attendance .xlsx
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busyId !== null}
+            onClick={() =>
+              void handleDownloadExport(
+                '/reports/export/students.xlsx',
+                'EduManage-Students.xlsx',
+              )
+            }
+          >
+            Students .xlsx
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => void loadAll()}>
+            Refresh All
+          </Button>
+        </div>
       </div>
+
+      {dashboard && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Active Students</CardDescription>
+              <CardTitle className="text-2xl">
+                {dashboard.metrics['totalStudents'] ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Today&apos;s Attendance</CardDescription>
+              <CardTitle className="text-2xl">
+                {dashboard.metrics['todayAttendancePct'] ?? 0}%
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Fees Collected</CardDescription>
+              <CardTitle className="text-xl">
+                {dashboard.metrics['collectedFormatted'] ?? 'PKR 0'}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Outstanding Dues</CardDescription>
+              <CardTitle className="text-xl text-destructive">
+                {dashboard.metrics['outstandingFormatted'] ?? 'PKR 0'}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Pending Guardianships</CardDescription>
+              <CardTitle className="text-2xl">
+                {dashboard.metrics['pendingGuardianships'] ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -445,6 +691,9 @@ export default function AdminDashboardPage() {
       <Tabs defaultValue="sis" className="w-full">
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="sis">Admissions &amp; SIS</TabsTrigger>
+          <TabsTrigger value="notices">
+            Notices &amp; Broadcast ({notices.length})
+          </TabsTrigger>
           <TabsTrigger value="fees">Fees Governance</TabsTrigger>
           <TabsTrigger value="exams">Exams &amp; Results</TabsTrigger>
           <TabsTrigger value="timetable">Timetable</TabsTrigger>
@@ -452,6 +701,7 @@ export default function AdminDashboardPage() {
           <TabsTrigger value="staff">Staff &amp; Assignments</TabsTrigger>
           <TabsTrigger value="alerts">Alert Delivery Logs</TabsTrigger>
           <TabsTrigger value="guardianships">Guardianships</TabsTrigger>
+          <TabsTrigger value="settings">School Settings</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
 
@@ -1428,6 +1678,219 @@ export default function AdminDashboardPage() {
                   ))}
                 </TableBody>
               </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: NOTICES & EMERGENCY BROADCAST */}
+        <TabsContent value="notices" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Publish Notice / Emergency Broadcast</CardTitle>
+              <CardDescription>
+                HIGH and EMERGENCY broadcasts fan out asynchronously via BullMQ
+                to all targeted parents and staff.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handlePublishNotice} className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <select
+                    className="rounded-md border bg-background px-3 py-2 text-sm"
+                    value={noticePriority}
+                    onChange={(e) =>
+                      setNoticePriority(e.target.value as NoticePriority)
+                    }
+                  >
+                    <option value="NORMAL">NORMAL Circular</option>
+                    <option value="HIGH">HIGH Priority (Alert)</option>
+                    <option value="EMERGENCY">
+                      EMERGENCY Broadcast (SMS + Banner)
+                    </option>
+                  </select>
+                  <select
+                    className="rounded-md border bg-background px-3 py-2 text-sm"
+                    value={noticeAudience}
+                    onChange={(e) =>
+                      setNoticeAudience(e.target.value as NoticeAudience)
+                    }
+                  >
+                    <option value="ALL">All Parents &amp; Staff</option>
+                    <option value="PARENTS">All Parents</option>
+                    <option value="TEACHERS">All Teachers</option>
+                    <option value="CLASS_SECTION">Specific Class Section</option>
+                  </select>
+                  {noticeAudience === 'CLASS_SECTION' && (
+                    <select
+                      className="rounded-md border bg-background px-3 py-2 text-sm"
+                      value={noticeClassId}
+                      onChange={(e) => setNoticeClassId(e.target.value)}
+                    >
+                      {classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.gradeName} - {c.sectionName}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <Input
+                  placeholder="Notice headline (e.g., Sudden Rain Holiday Tomorrow)"
+                  value={noticeTitle}
+                  onChange={(e) => setNoticeTitle(e.target.value)}
+                  required
+                />
+                <Textarea
+                  rows={3}
+                  placeholder="Detailed circular message..."
+                  value={noticeBody}
+                  onChange={(e) => setNoticeBody(e.target.value)}
+                  required
+                />
+                <Button
+                  type="submit"
+                  variant={
+                    noticePriority === 'EMERGENCY' ? 'destructive' : 'default'
+                  }
+                  disabled={busyId === 'publish-notice'}
+                >
+                  {noticePriority === 'EMERGENCY'
+                    ? 'Send EMERGENCY Broadcast'
+                    : 'Publish Notice'}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Published Notices ({notices.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {notices.map((n) => (
+                <div
+                  key={n.id}
+                  className="flex flex-wrap items-start justify-between gap-2 rounded-md border p-3 text-sm"
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          n.priority === 'EMERGENCY'
+                            ? 'destructive'
+                            : n.priority === 'HIGH'
+                              ? 'default'
+                              : 'secondary'
+                        }
+                      >
+                        {n.priority}
+                      </Badge>
+                      <Badge variant="outline">{n.audience}</Badge>
+                      <span className="font-semibold">{n.title}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">{n.body}</p>
+                    <p className="text-xs text-muted-foreground">
+                      By {n.author.fullName} · Acknowledged by{' '}
+                      <strong>{n.acknowledgementCount}</strong> user(s)
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === n.id}
+                    onClick={() => void handleDeleteNotice(n.id)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: SCHOOL SETTINGS */}
+        <TabsContent value="settings" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>School Branding &amp; Configuration</CardTitle>
+              <CardDescription>
+                Appears on PDF report cards, fee receipts, and dashboards.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={handleSaveSettings}
+                className="grid max-w-2xl gap-4 sm:grid-cols-2"
+              >
+                <div className="space-y-1">
+                  <Label htmlFor="set-name">School Name</Label>
+                  <Input
+                    id="set-name"
+                    value={schoolName}
+                    onChange={(e) => setSchoolName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="set-motto">Motto</Label>
+                  <Input
+                    id="set-motto"
+                    value={schoolMotto}
+                    onChange={(e) => setSchoolMotto(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <Label htmlFor="set-address">Address</Label>
+                  <Input
+                    id="set-address"
+                    value={schoolAddress}
+                    onChange={(e) => setSchoolAddress(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="set-phone">Phone</Label>
+                  <Input
+                    id="set-phone"
+                    value={schoolPhone}
+                    onChange={(e) => setSchoolPhone(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="set-email">Contact Email</Label>
+                  <Input
+                    id="set-email"
+                    type="email"
+                    value={schoolEmail}
+                    onChange={(e) => setSchoolEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="set-threshold">
+                    Attendance Defaulter Threshold (%)
+                  </Label>
+                  <Input
+                    id="set-threshold"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={defaulterThreshold}
+                    onChange={(e) => setDefaulterThreshold(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="set-color">Brand Color (Hex)</Label>
+                  <Input
+                    id="set-color"
+                    value={primaryColor}
+                    onChange={(e) => setPrimaryColor(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Button type="submit" disabled={busyId === 'save-settings'}>
+                    Save School Settings
+                  </Button>
+                </div>
+              </form>
             </CardContent>
           </Card>
         </TabsContent>

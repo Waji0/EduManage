@@ -180,6 +180,79 @@ export class NotificationsService {
     return queuedCount;
   }
 
+  /**
+   * Queues async multi-channel broadcast alerts for HIGH or EMERGENCY school notices.
+   */
+  async queueNoticeBroadcast(params: {
+    schoolId: string;
+    noticeId: string;
+    title: string;
+    body: string;
+    priority: 'NORMAL' | 'HIGH' | 'EMERGENCY';
+    recipients: Array<{ id: string; phone: string | null; email: string | null }>;
+  }): Promise<number> {
+    const db = this.prisma.forSchool(params.schoolId);
+    const subject =
+      params.priority === 'EMERGENCY'
+        ? `[EMERGENCY] ${params.title}`
+        : params.title;
+
+    let queuedCount = 0;
+    for (const user of params.recipients) {
+      const targets: Array<{ channel: NotificationChannel; destination: string }> =
+        [{ channel: 'IN_APP', destination: user.id }];
+      if (user.phone) {
+        targets.push({ channel: 'SMS', destination: user.phone });
+      }
+      if (user.email) {
+        targets.push({ channel: 'EMAIL', destination: user.email });
+      }
+
+      for (const target of targets) {
+        const log = await db.notificationDeliveryLog.create({
+          data: {
+            schoolId: params.schoolId,
+            recipientUserId: user.id,
+            channel: target.channel,
+            destination: target.destination,
+            template:
+              params.priority === 'EMERGENCY'
+                ? 'EMERGENCY_BROADCAST'
+                : 'SCHOOL_NOTICE',
+            payload: {
+              noticeId: params.noticeId,
+              priority: params.priority,
+              subject,
+              body: params.body,
+            } as Prisma.InputJsonValue,
+            status: 'QUEUED',
+          },
+        });
+
+        await this.queue.add(
+          'send-notification',
+          {
+            deliveryLogId: log.id,
+            schoolId: params.schoolId,
+            channel: target.channel,
+            destination: target.destination,
+            subject,
+            body: params.body,
+          },
+          {
+            priority: params.priority === 'EMERGENCY' ? 1 : 5,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 2000 },
+            removeOnComplete: 500,
+            removeOnFail: 1000,
+          },
+        );
+        queuedCount += 1;
+      }
+    }
+    return queuedCount;
+  }
+
   async listLogs(
     actor: AuthenticatedUser,
     options: { studentId?: string; limit?: number },

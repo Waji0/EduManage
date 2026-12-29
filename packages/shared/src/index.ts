@@ -131,6 +131,18 @@ export const LedgerEntryTypeSchema = z.enum([
 ]);
 export type LedgerEntryType = z.infer<typeof LedgerEntryTypeSchema>;
 
+export const NoticePrioritySchema = z.enum(['NORMAL', 'HIGH', 'EMERGENCY']);
+export type NoticePriority = z.infer<typeof NoticePrioritySchema>;
+
+export const NoticeAudienceSchema = z.enum([
+  'ALL',
+  'PARENTS',
+  'TEACHERS',
+  'ACCOUNTANTS',
+  'CLASS_SECTION',
+]);
+export type NoticeAudience = z.infer<typeof NoticeAudienceSchema>;
+
 export function formatPkrFromPaisa(amountPaisa: number): string {
   const rupees = amountPaisa / 100;
   return `PKR ${rupees.toLocaleString('en-PK', {
@@ -1131,6 +1143,84 @@ export interface DuesAgingReportDto {
   totalOutstandingPaisa: number;
   totalOverdueInvoices: number;
   buckets: DuesAgingBucketDto[];
+}
+
+/**
+ * Phase 7: Notices, Emergency Broadcast, School Settings & Role Dashboards
+ */
+export const CreateNoticeSchema = z
+  .object({
+    title: z.string().trim().min(3).max(160),
+    body: z.string().trim().min(5).max(4000),
+    priority: NoticePrioritySchema.default('NORMAL'),
+    audience: NoticeAudienceSchema.default('ALL'),
+    classSectionId: z.string().uuid().optional().nullable(),
+    expiresAt: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .nullable(),
+  })
+  .refine((d) => d.audience !== 'CLASS_SECTION' || Boolean(d.classSectionId), {
+    message: 'classSectionId is required when audience is CLASS_SECTION',
+    path: ['classSectionId'],
+  });
+export type CreateNoticeInput = z.infer<typeof CreateNoticeSchema>;
+
+export const UpdateSchoolSettingsSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  address: z.string().trim().max(300).optional().nullable(),
+  phone: z.string().trim().max(30).optional().nullable(),
+  email: z.string().trim().email().optional().nullable(),
+  motto: z.string().trim().max(160).optional().nullable(),
+  attendanceDefaulterThreshold: z.coerce.number().int().min(1).max(100).optional(),
+  primaryColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/, 'Use #RRGGBB hex color')
+    .optional(),
+});
+export type UpdateSchoolSettingsInput = z.infer<
+  typeof UpdateSchoolSettingsSchema
+>;
+
+export interface NoticeDto {
+  id: string;
+  title: string;
+  body: string;
+  priority: NoticePriority;
+  audience: NoticeAudience;
+  classSection: { id: string; gradeName: string; sectionName: string } | null;
+  author: { id: string; fullName: string; role: Role };
+  attachment: {
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    signedDownloadUrl: string;
+  } | null;
+  publishedAt: string;
+  expiresAt: string | null;
+  acknowledgedByMe: boolean;
+  acknowledgementCount: number;
+}
+
+export interface SchoolSettingsDto {
+  id: string;
+  code: string;
+  name: string;
+  currency: string;
+  timezone: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  motto: string | null;
+  attendanceDefaulterThreshold: number;
+  primaryColor: string;
+}
+
+export interface RoleDashboardDto {
+  role: Role;
+  asOfDate: string;
+  metrics: Record<string, number | string>;
 }
 
 export interface ApiResponse<T> {

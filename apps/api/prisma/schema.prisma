@@ -146,14 +146,34 @@ enum LedgerEntryType {
   LATE_FINE
 }
 
+enum NoticePriority {
+  NORMAL
+  HIGH
+  EMERGENCY
+}
+
+enum NoticeAudience {
+  ALL
+  PARENTS
+  TEACHERS
+  ACCOUNTANTS
+  CLASS_SECTION
+}
+
 model School {
-  id        String   @id @default(uuid())
-  name      String
-  code      String   @unique
-  currency  String   @default("PKR")
-  timezone  String   @default("Asia/Karachi")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                           String   @id @default(uuid())
+  name                         String
+  code                         String   @unique
+  currency                     String   @default("PKR")
+  timezone                     String   @default("Asia/Karachi")
+  address                      String?
+  phone                        String?
+  email                        String?
+  motto                        String?
+  attendanceDefaulterThreshold Int      @default(75)
+  primaryColor                 String   @default("#1e3a8a")
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
 
   users                 User[]
   refreshSessions       RefreshSession[]
@@ -186,6 +206,8 @@ model School {
   feePayments           FeePayment[]
   feePaymentAllocations FeePaymentAllocation[]
   financialLedger       FinancialLedgerEntry[]
+  notices               Notice[]
+  noticeAcks            NoticeAcknowledgement[]
 }
 
 model User {
@@ -219,6 +241,8 @@ model User {
   timetableSlots        TimetableSlot[]           @relation("TimetableTeacher")
   homeworkEntries       HomeworkEntry[]           @relation("HomeworkTeacher")
   marksEntered          StudentMark[]             @relation("MarksEnteredBy")
+  authoredNotices       Notice[]                  @relation("NoticeAuthor")
+  noticeAcks            NoticeAcknowledgement[]   @relation("NoticeAcknowledger")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -309,6 +333,7 @@ model ClassSection {
   timetableSlots        TimetableSlot[]
   homeworkEntries       HomeworkEntry[]
   examPapers            ExamSubjectPaper[]
+  notices               Notice[]
 
   @@unique([schoolId, academicYearId, gradeName, sectionName])
   @@index([schoolId, academicYearId])
@@ -902,4 +927,46 @@ model FinancialLedgerEntry {
 
   @@index([schoolId, studentId, createdAt])
   @@index([schoolId, invoiceId])
+}
+
+model Notice {
+  id                  String         @id @default(uuid())
+  schoolId            String
+  title               String
+  body                String
+  priority            NoticePriority @default(NORMAL)
+  audience            NoticeAudience @default(ALL)
+  classSectionId      String?
+  authorUserId        String
+  attachmentKey       String?
+  attachmentName      String?
+  attachmentMimeType  String?
+  attachmentSizeBytes Int?
+  publishedAt         DateTime       @default(now())
+  expiresAt           DateTime?      @db.Date
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  school           School                  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classSection     ClassSection?           @relation(fields: [classSectionId], references: [id], onDelete: SetNull)
+  author           User                    @relation("NoticeAuthor", fields: [authorUserId], references: [id], onDelete: Cascade)
+  acknowledgements NoticeAcknowledgement[]
+
+  @@index([schoolId, publishedAt])
+  @@index([schoolId, audience, priority])
+}
+
+model NoticeAcknowledgement {
+  id             String   @id @default(uuid())
+  schoolId       String
+  noticeId       String
+  userId         String
+  acknowledgedAt DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  notice Notice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  user   User   @relation("NoticeAcknowledger", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, noticeId, userId])
+  @@index([schoolId, noticeId])
 }

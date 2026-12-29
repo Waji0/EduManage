@@ -10,6 +10,7 @@ import type {
   MarkSheetDto,
   MarkStatus,
   MonthlyAttendanceReportDto,
+  NoticeDto,
   StudentRecordDto,
   SubjectDto,
   TeacherAssignmentDto,
@@ -36,7 +37,7 @@ import {
 } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { apiFetch, apiUpload } from '@/lib/api-client';
+import { apiDownloadBlob, apiFetch, apiUpload } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
 function getTodayKarachi(): string {
@@ -86,6 +87,9 @@ export default function TeacherDashboardPage() {
   const [hwTitle, setHwTitle] = useState('');
   const [hwInstructions, setHwInstructions] = useState('');
   const [hwFile, setHwFile] = useState<File | null>(null);
+  const [notices, setNotices] = useState<NoticeDto[]>([]);
+  const [classNoticeTitle, setClassNoticeTitle] = useState('');
+  const [classNoticeBody, setClassNoticeBody] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,8 +108,9 @@ export default function TeacherDashboardPage() {
       apiFetch<SubjectDto[]>('/school-setup/subjects'),
       apiFetch<HomeworkEntryDto[]>('/homework'),
       apiFetch<ExamPaperDto[]>('/exams/papers'),
+      apiFetch<NoticeDto[]>('/notices'),
     ])
-      .then(([ta, stu, sched, subs, hw, papers]) => {
+      .then(([ta, stu, sched, subs, hw, papers, nots]) => {
         if (!active) return;
         setAssignments(ta);
         setStudents(stu);
@@ -113,6 +118,7 @@ export default function TeacherDashboardPage() {
         setSubjects(subs);
         setHomeworkList(hw);
         setExamPapers(papers);
+        setNotices(nots);
         if (papers[0]) setSelectedPaperId((prev) => prev || papers[0].id);
         if (subs[0]) setHwSubjectId((prev) => prev || subs[0].id);
         const firstHomeroom =
@@ -388,6 +394,7 @@ export default function TeacherDashboardPage() {
           <TabsTrigger value="homework">Daily Homework / Diary</TabsTrigger>
           <TabsTrigger value="timetable">My Timetable</TabsTrigger>
           <TabsTrigger value="reports">Monthly &amp; Defaulters</TabsTrigger>
+          <TabsTrigger value="notices">Notices ({notices.length})</TabsTrigger>
           <TabsTrigger value="roster">Class Roster</TabsTrigger>
         </TabsList>
 
@@ -861,12 +868,37 @@ export default function TeacherDashboardPage() {
                   {report?.defaulterCount ?? 0}
                 </CardDescription>
               </div>
-              <Input
-                type="month"
-                value={reportMonth}
-                onChange={(e) => setReportMonth(e.target.value)}
-                className="w-44"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  type="month"
+                  value={reportMonth}
+                  onChange={(e) => setReportMonth(e.target.value)}
+                  className="w-44"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      const blob = await apiDownloadBlob(
+                        `/reports/export/attendance.xlsx?month=${encodeURIComponent(reportMonth)}`,
+                      );
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `EduManage-Attendance-${reportMonth}.xlsx`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error ? err.message : 'Export failed',
+                      );
+                    }
+                  }}
+                >
+                  Export .xlsx
+                </Button>
+              </div>
             </CardHeader>
             <CardContent>
               <Table>
@@ -902,6 +934,96 @@ export default function TeacherDashboardPage() {
                   ))}
                 </TableBody>
               </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: CLASS NOTICES */}
+        <TabsContent value="notices" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Post Class Notice</CardTitle>
+              <CardDescription>
+                Sends a class-scoped notice to parents of your currently
+                selected section.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!selectedSectionId) return;
+                  setSubmitting(true);
+                  setError(null);
+                  setNotice(null);
+                  try {
+                    await apiFetch('/notices', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        title: classNoticeTitle,
+                        body: classNoticeBody,
+                        priority: 'NORMAL',
+                        audience: 'CLASS_SECTION',
+                        classSectionId: selectedSectionId,
+                      }),
+                    });
+                    setClassNoticeTitle('');
+                    setClassNoticeBody('');
+                    setNotice('Class notice published.');
+                    const updated = await apiFetch<NoticeDto[]>('/notices');
+                    setNotices(updated);
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Failed to publish notice',
+                    );
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <Input
+                  placeholder="Notice title (e.g., Science Lab Coat Reminder)"
+                  value={classNoticeTitle}
+                  onChange={(e) => setClassNoticeTitle(e.target.value)}
+                  required
+                />
+                <Textarea
+                  rows={2}
+                  placeholder="Message for parents..."
+                  value={classNoticeBody}
+                  onChange={(e) => setClassNoticeBody(e.target.value)}
+                  required
+                />
+                <Button type="submit" disabled={submitting || !selectedSectionId}>
+                  Publish Class Notice
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>School &amp; Class Notices ({notices.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {notices.map((n) => (
+                <div key={n.id} className="rounded-md border p-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        n.priority === 'EMERGENCY' ? 'destructive' : 'secondary'
+                      }
+                    >
+                      {n.priority}
+                    </Badge>
+                    <span className="font-semibold">{n.title}</span>
+                  </div>
+                  <p className="mt-1 text-muted-foreground">{n.body}</p>
+                </div>
+              ))}
             </CardContent>
           </Card>
         </TabsContent>
