@@ -7,6 +7,7 @@ import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { ExamsModule } from './modules/exams/exams.module.js';
+import { FeesModule } from './modules/fees/fees.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
 import { HomeworkModule } from './modules/homework/homework.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -33,6 +34,7 @@ import { RedisModule } from './redis/redis.module.js';
     TimetableModule,
     HomeworkModule,
     ExamsModule,
+    FeesModule,
   ],
   controllers: [AppController],
 })

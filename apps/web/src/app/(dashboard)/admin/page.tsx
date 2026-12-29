@@ -1,23 +1,27 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import type {
-  AcademicYearDto,
-  AdmissionDto,
-  AuditLogEntry,
-  CalendarEventDto,
-  ClassSectionDto,
-  CsvImportResult,
-  DayOfWeek,
-  ExamPaperDto,
-  ExamTermDto,
-  GuardianshipRecord,
-  NotificationLogDto,
-  StaffMemberDto,
-  StudentRecordDto,
-  SubjectDto,
-  TeacherAssignmentDto,
-  TimetableSlotDto,
+import {
+  formatPkrFromPaisa,
+  type AcademicYearDto,
+  type AdmissionDto,
+  type AuditLogEntry,
+  type CalendarEventDto,
+  type ClassSectionDto,
+  type CsvImportResult,
+  type DayOfWeek,
+  type DuesAgingReportDto,
+  type ExamPaperDto,
+  type ExamTermDto,
+  type FeeStructureDto,
+  type GuardianshipRecord,
+  type NotificationLogDto,
+  type StaffMemberDto,
+  type StudentConcessionDto,
+  type StudentRecordDto,
+  type SubjectDto,
+  type TeacherAssignmentDto,
+  type TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,6 +67,9 @@ export default function AdminDashboardPage() {
   const [timetableSlots, setTimetableSlots] = useState<TimetableSlotDto[]>([]);
   const [examTerms, setExamTerms] = useState<ExamTermDto[]>([]);
   const [examPapers, setExamPapers] = useState<ExamPaperDto[]>([]);
+  const [feeStructures, setFeeStructures] = useState<FeeStructureDto[]>([]);
+  const [concessions, setConcessions] = useState<StudentConcessionDto[]>([]);
+  const [duesAging, setDuesAging] = useState<DuesAgingReportDto | null>(null);
 
   // Timetable builder form state
   const [ttClassId, setTtClassId] = useState('');
@@ -101,22 +108,26 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep] = await Promise.all([
-        apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
-        apiFetch<ClassSectionDto[]>('/school-setup/classes'),
-        apiFetch<SubjectDto[]>('/school-setup/subjects'),
-        apiFetch<CalendarEventDto[]>('/school-setup/calendar'),
-        apiFetch<StaffMemberDto[]>('/school-setup/staff'),
-        apiFetch<TeacherAssignmentDto[]>('/school-setup/teacher-assignments'),
-        apiFetch<AdmissionDto[]>('/sis/admissions'),
-        apiFetch<StudentRecordDto[]>('/sis/students'),
-        apiFetch<GuardianshipRecord[]>('/guardianships'),
-        apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
-        apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
-        apiFetch<TimetableSlotDto[]>('/timetable/slots'),
-        apiFetch<ExamTermDto[]>('/exams/terms'),
-        apiFetch<ExamPaperDto[]>('/exams/papers'),
-      ]);
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da] =
+        await Promise.all([
+          apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
+          apiFetch<ClassSectionDto[]>('/school-setup/classes'),
+          apiFetch<SubjectDto[]>('/school-setup/subjects'),
+          apiFetch<CalendarEventDto[]>('/school-setup/calendar'),
+          apiFetch<StaffMemberDto[]>('/school-setup/staff'),
+          apiFetch<TeacherAssignmentDto[]>('/school-setup/teacher-assignments'),
+          apiFetch<AdmissionDto[]>('/sis/admissions'),
+          apiFetch<StudentRecordDto[]>('/sis/students'),
+          apiFetch<GuardianshipRecord[]>('/guardianships'),
+          apiFetch<AuditLogEntry[]>('/audit-logs?limit=25'),
+          apiFetch<NotificationLogDto[]>('/notifications/logs?limit=25'),
+          apiFetch<TimetableSlotDto[]>('/timetable/slots'),
+          apiFetch<ExamTermDto[]>('/exams/terms'),
+          apiFetch<ExamPaperDto[]>('/exams/papers'),
+          apiFetch<FeeStructureDto[]>('/fees/structures'),
+          apiFetch<StudentConcessionDto[]>('/fees/concessions'),
+          apiFetch<DuesAgingReportDto>('/fees/reports/dues-aging'),
+        ]);
       setYears(y);
       setClasses(c);
       setSubjects(s);
@@ -131,6 +142,9 @@ export default function AdminDashboardPage() {
       setTimetableSlots(tt);
       setExamTerms(et);
       setExamPapers(ep);
+      setFeeStructures(fs);
+      setConcessions(con);
+      setDuesAging(da);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load admin data');
@@ -154,8 +168,11 @@ export default function AdminDashboardPage() {
       apiFetch<TimetableSlotDto[]>('/timetable/slots'),
       apiFetch<ExamTermDto[]>('/exams/terms'),
       apiFetch<ExamPaperDto[]>('/exams/papers'),
+      apiFetch<FeeStructureDto[]>('/fees/structures'),
+      apiFetch<StudentConcessionDto[]>('/fees/concessions'),
+      apiFetch<DuesAgingReportDto>('/fees/reports/dues-aging'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -171,6 +188,9 @@ export default function AdminDashboardPage() {
         setTimetableSlots(tt);
         setExamTerms(et);
         setExamPapers(ep);
+        setFeeStructures(fs);
+        setConcessions(con);
+        setDuesAging(da);
         if (c[0]) setTtClassId((prev) => prev || c[0].id);
         if (s[0]) setTtSubjectId((prev) => prev || s[0].id);
         const firstTeacher = st.find((m) => m.user.role === 'TEACHER');
@@ -187,6 +207,23 @@ export default function AdminDashboardPage() {
   }, []);
 
   const currentYear = years.find((y) => y.isCurrent) ?? years[0];
+
+  const handleApproveFeeItem = async (
+    kind: 'structures' | 'concessions',
+    id: string,
+  ) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await apiFetch(`/fees/${kind}/${id}/approve`, { method: 'PATCH' });
+      setNotice(`Approved ${kind === 'structures' ? 'fee structure' : 'concession'}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Approval failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const handlePaperWorkflow = async (
     paperId: string,
@@ -408,6 +445,7 @@ export default function AdminDashboardPage() {
       <Tabs defaultValue="sis" className="w-full">
         <TabsList className="flex flex-wrap">
           <TabsTrigger value="sis">Admissions &amp; SIS</TabsTrigger>
+          <TabsTrigger value="fees">Fees Governance</TabsTrigger>
           <TabsTrigger value="exams">Exams &amp; Results</TabsTrigger>
           <TabsTrigger value="timetable">Timetable</TabsTrigger>
           <TabsTrigger value="setup">School Setup &amp; Calendar</TabsTrigger>
@@ -583,7 +621,132 @@ export default function AdminDashboardPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: EXAMS & RESULTS APPROVAL / PUBLISH */}
+        {/* TAB 2: FEES GOVERNANCE (ACCOUNTANT DRAFTS -> ADMIN APPROVES) */}
+        <TabsContent value="fees" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Outstanding Dues Snapshot</CardTitle>
+              <CardDescription>
+                Total Outstanding:{' '}
+                <strong>
+                  {formatPkrFromPaisa(duesAging?.totalOutstandingPaisa ?? 0)}
+                </strong>{' '}
+                ({duesAging?.totalOverdueInvoices ?? 0} overdue invoices)
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-4">
+              {(duesAging?.buckets ?? []).map((b) => (
+                <div key={b.bucket} className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">{b.label}</p>
+                  <p className="mt-1 font-bold">
+                    {formatPkrFromPaisa(b.totalBalancePaisa)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {b.invoiceCount} invoice(s)
+                  </p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Fee Structures Approval ({feeStructures.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Structure</TableHead>
+                    <TableHead>Grade</TableHead>
+                    <TableHead>Total</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Action</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {feeStructures.map((fs) => (
+                    <TableRow key={fs.id}>
+                      <TableCell className="font-medium">{fs.name}</TableCell>
+                      <TableCell>{fs.gradeName}</TableCell>
+                      <TableCell>{formatPkrFromPaisa(fs.totalAmountPaisa)}</TableCell>
+                      <TableCell>
+                        <Badge
+                          variant={
+                            fs.approvalStatus === 'APPROVED'
+                              ? 'default'
+                              : 'secondary'
+                          }
+                        >
+                          {fs.approvalStatus}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {fs.approvalStatus === 'DRAFT' && (
+                          <Button
+                            size="sm"
+                            disabled={busyId === fs.id}
+                            onClick={() =>
+                              void handleApproveFeeItem('structures', fs.id)
+                            }
+                          >
+                            Approve
+                          </Button>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          {concessions.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Concession Approvals ({concessions.length})</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Student</TableHead>
+                      <TableHead>Title</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {concessions.map((c) => (
+                      <TableRow key={c.id}>
+                        <TableCell>{c.studentName}</TableCell>
+                        <TableCell>{c.title}</TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{c.approvalStatus}</Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {c.approvalStatus === 'DRAFT' && (
+                            <Button
+                              size="sm"
+                              disabled={busyId === c.id}
+                              onClick={() =>
+                                void handleApproveFeeItem('concessions', c.id)
+                              }
+                            >
+                              Approve
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
+
+        {/* TAB 3: EXAMS & RESULTS APPROVAL / PUBLISH */}
         <TabsContent value="exams" className="space-y-6 pt-4">
           <Card>
             <CardHeader>

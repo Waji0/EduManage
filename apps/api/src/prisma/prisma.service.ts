@@ -26,6 +26,14 @@ const TENANT_MODELS = new Set([
   'ExamTerm',
   'ExamSubjectPaper',
   'StudentMark',
+  'FeeHead',
+  'FeeStructure',
+  'FeeStructureItem',
+  'StudentConcession',
+  'FeeInvoice',
+  'FeePayment',
+  'FeePaymentAllocation',
+  'FinancialLedgerEntry',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

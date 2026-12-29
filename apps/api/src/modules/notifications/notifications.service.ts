@@ -103,6 +103,83 @@ export class NotificationsService {
     return queuedCount;
   }
 
+  /**
+   * Queues async overdue fee reminders for all VERIFIED guardians of a student.
+   */
+  async queueFeeReminder(params: {
+    schoolId: string;
+    studentId: string;
+    studentName: string;
+    invoiceNumber: string;
+    dueDate: string;
+    balanceFormatted: string;
+  }): Promise<number> {
+    const db = this.prisma.forSchool(params.schoolId);
+    const verifiedLinks = await db.guardianship.findMany({
+      where: { studentId: params.studentId, status: 'VERIFIED' },
+      include: {
+        parent: { select: { id: true, phone: true, email: true } },
+      },
+    });
+
+    let queuedCount = 0;
+    const subject = `Fee Reminder: ${params.invoiceNumber} (${params.studentName})`;
+    const body = `Friendly reminder: Invoice ${params.invoiceNumber} for ${params.studentName} has an outstanding balance of ${params.balanceFormatted} (due ${params.dueDate}). Please pay online via the EduManage Parent Portal.`;
+
+    for (const link of verifiedLinks) {
+      const targets: Array<{ channel: NotificationChannel; destination: string }> =
+        [{ channel: 'IN_APP', destination: link.parent.id }];
+      if (link.parent.phone) {
+        targets.push({ channel: 'SMS', destination: link.parent.phone });
+      }
+      if (link.parent.email) {
+        targets.push({ channel: 'EMAIL', destination: link.parent.email });
+      }
+
+      for (const target of targets) {
+        const log = await db.notificationDeliveryLog.create({
+          data: {
+            schoolId: params.schoolId,
+            recipientUserId: link.parent.id,
+            studentId: params.studentId,
+            channel: target.channel,
+            destination: target.destination,
+            template: 'FEE_REMINDER',
+            payload: {
+              studentName: params.studentName,
+              invoiceNumber: params.invoiceNumber,
+              dueDate: params.dueDate,
+              subject,
+              body,
+            } as Prisma.InputJsonValue,
+            status: 'QUEUED',
+          },
+        });
+
+        await this.queue.add(
+          'send-notification',
+          {
+            deliveryLogId: log.id,
+            schoolId: params.schoolId,
+            channel: target.channel,
+            destination: target.destination,
+            subject,
+            body,
+          },
+          {
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 2000 },
+            removeOnComplete: 500,
+            removeOnFail: 1000,
+          },
+        );
+        queuedCount += 1;
+      }
+    }
+
+    return queuedCount;
+  }
+
   async listLogs(
     actor: AuthenticatedUser,
     options: { studentId?: string; limit?: number },

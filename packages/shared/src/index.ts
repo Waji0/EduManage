@@ -91,6 +91,54 @@ export type ExamWorkflowStatus = z.infer<typeof ExamWorkflowStatusSchema>;
 export const MarkStatusSchema = z.enum(['PRESENT', 'ABSENT', 'EXEMPT']);
 export type MarkStatus = z.infer<typeof MarkStatusSchema>;
 
+export const ApprovalStatusSchema = z.enum(['DRAFT', 'APPROVED', 'REJECTED']);
+export type ApprovalStatus = z.infer<typeof ApprovalStatusSchema>;
+
+export const FeeFrequencySchema = z.enum([
+  'MONTHLY',
+  'QUARTERLY',
+  'TERM',
+  'ONE_TIME',
+]);
+export type FeeFrequency = z.infer<typeof FeeFrequencySchema>;
+
+export const InvoiceStatusSchema = z.enum(['UNPAID', 'PARTIAL', 'PAID', 'VOID']);
+export type InvoiceStatus = z.infer<typeof InvoiceStatusSchema>;
+
+export const PaymentMethodSchema = z.enum([
+  'ONLINE_STRIPE',
+  'CASH',
+  'CHEQUE',
+  'BANK_TRANSFER',
+]);
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+
+export const PaymentStatusSchema = z.enum([
+  'PENDING',
+  'SUCCEEDED',
+  'FAILED',
+  'REVERSED',
+]);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const LedgerEntryTypeSchema = z.enum([
+  'INVOICE_CHARGE',
+  'PAYMENT_CREDIT',
+  'CONCESSION_CREDIT',
+  'CREDIT_NOTE',
+  'PAYMENT_REVERSAL',
+  'LATE_FINE',
+]);
+export type LedgerEntryType = z.infer<typeof LedgerEntryTypeSchema>;
+
+export function formatPkrFromPaisa(amountPaisa: number): string {
+  const rupees = amountPaisa / 100;
+  return `PKR ${rupees.toLocaleString('en-PK', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 /**
  * Default regional constants for Pakistan-first deployment
  */
@@ -901,6 +949,188 @@ export interface StudentReportCardDto {
     presentDays: number;
     percentage: number;
   };
+}
+
+/**
+ * Phase 6: Fees, Immutable Financial Ledger & Stripe Payment schemas/DTOs
+ */
+export const CreateFeeHeadSchema = z.object({
+  code: z.string().trim().min(2).max(24).toUpperCase(),
+  name: z.string().trim().min(2).max(80),
+  isRecurring: z.boolean().optional().default(true),
+});
+export type CreateFeeHeadInput = z.infer<typeof CreateFeeHeadSchema>;
+
+export const CreateFeeStructureSchema = z.object({
+  academicYearId: z.string().uuid(),
+  gradeName: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(3).max(100),
+  frequency: FeeFrequencySchema.default('MONTHLY'),
+  lateFinePerDayPaisa: z.coerce.number().int().min(0).default(0),
+  siblingDiscountPercent: z.coerce.number().int().min(0).max(100).default(0),
+  items: z
+    .array(
+      z.object({
+        feeHeadId: z.string().uuid(),
+        amountPaisa: z.coerce.number().int().min(1),
+      }),
+    )
+    .min(1),
+});
+export type CreateFeeStructureInput = z.infer<typeof CreateFeeStructureSchema>;
+
+export const CreateConcessionSchema = z
+  .object({
+    academicYearId: z.string().uuid(),
+    studentId: z.string().uuid(),
+    title: z.string().trim().min(3).max(100),
+    discountPercent: z.coerce.number().int().min(1).max(100).optional(),
+    flatAmountPaisa: z.coerce.number().int().min(1).optional(),
+    reason: z.string().trim().min(5).max(300),
+  })
+  .refine(
+    (d) => d.discountPercent !== undefined || d.flatAmountPaisa !== undefined,
+    { message: 'Provide either discountPercent or flatAmountPaisa' },
+  );
+export type CreateConcessionInput = z.infer<typeof CreateConcessionSchema>;
+
+export const GenerateInvoicesSchema = z.object({
+  feeStructureId: z.string().uuid(),
+  classSectionId: z.string().uuid(),
+  billingPeriod: z.string().trim().min(2).max(40),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+});
+export type GenerateInvoicesInput = z.infer<typeof GenerateInvoicesSchema>;
+
+export const CreateCheckoutSchema = z.object({
+  invoiceIds: z.array(z.string().uuid()).min(1).max(20),
+});
+export type CreateCheckoutInput = z.infer<typeof CreateCheckoutSchema>;
+
+export const RecordOfflinePaymentSchema = z.object({
+  invoiceId: z.string().uuid(),
+  amountPaisa: z.coerce.number().int().min(1),
+  method: z.enum(['CASH', 'CHEQUE', 'BANK_TRANSFER']),
+  referenceNo: z.string().trim().max(80).optional().nullable(),
+});
+export type RecordOfflinePaymentInput = z.infer<
+  typeof RecordOfflinePaymentSchema
+>;
+
+export const ReversePaymentSchema = z.object({
+  reason: z.string().trim().min(5).max(300),
+});
+export type ReversePaymentInput = z.infer<typeof ReversePaymentSchema>;
+
+export const IssueCreditNoteSchema = z.object({
+  amountPaisa: z.coerce.number().int().min(1),
+  reason: z.string().trim().min(5).max(300),
+});
+export type IssueCreditNoteInput = z.infer<typeof IssueCreditNoteSchema>;
+
+export interface FeeHeadDto {
+  id: string;
+  code: string;
+  name: string;
+  isRecurring: boolean;
+}
+
+export interface FeeStructureDto {
+  id: string;
+  academicYearId: string;
+  gradeName: string;
+  name: string;
+  frequency: FeeFrequency;
+  lateFinePerDayPaisa: number;
+  siblingDiscountPercent: number;
+  approvalStatus: ApprovalStatus;
+  totalAmountPaisa: number;
+  items: Array<{
+    feeHeadId: string;
+    headCode: string;
+    headName: string;
+    amountPaisa: number;
+  }>;
+}
+
+export interface StudentConcessionDto {
+  id: string;
+  academicYearId: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  title: string;
+  discountPercent: number | null;
+  flatAmountPaisa: number | null;
+  approvalStatus: ApprovalStatus;
+  reason: string;
+}
+
+export interface InvoiceLineItem {
+  headCode: string;
+  headName: string;
+  amountPaisa: number;
+}
+
+export interface FeeInvoiceDto {
+  id: string;
+  invoiceNumber: string;
+  billingPeriod: string;
+  dueDate: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  lateFinePaisa: number;
+  totalPaisa: number;
+  paidPaisa: number;
+  balancePaisa: number;
+  status: InvoiceStatus;
+  lineItems: InvoiceLineItem[];
+}
+
+export interface FeePaymentDto {
+  id: string;
+  receiptNumber: string | null;
+  gatewayProvider: string;
+  gatewaySessionId: string | null;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  amountPaisa: number;
+  referenceNo: string | null;
+  paidAt: string | null;
+  reversedAt: string | null;
+  reversalReason: string | null;
+  allocations: Array<{
+    invoiceId: string;
+    invoiceNumber: string;
+    studentName: string;
+    amountPaisa: number;
+  }>;
+}
+
+export interface CheckoutSessionDto {
+  paymentId: string;
+  sessionId: string;
+  provider: string;
+  checkoutUrl: string;
+  amountPaisa: number;
+  isMock: boolean;
+}
+
+export interface DuesAgingBucketDto {
+  bucket: 'CURRENT' | '1_30_DAYS' | '31_60_DAYS' | '60_PLUS_DAYS';
+  label: string;
+  invoiceCount: number;
+  totalBalancePaisa: number;
+}
+
+export interface DuesAgingReportDto {
+  asOfDate: string;
+  totalOutstandingPaisa: number;
+  totalOverdueInvoices: number;
+  buckets: DuesAgingBucketDto[];
 }
 
 export interface ApiResponse<T> {

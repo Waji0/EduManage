@@ -103,6 +103,49 @@ enum MarkStatus {
   EXEMPT
 }
 
+enum ApprovalStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+}
+
+enum FeeFrequency {
+  MONTHLY
+  QUARTERLY
+  TERM
+  ONE_TIME
+}
+
+enum InvoiceStatus {
+  UNPAID
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum PaymentMethod {
+  ONLINE_STRIPE
+  CASH
+  CHEQUE
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REVERSED
+}
+
+enum LedgerEntryType {
+  INVOICE_CHARGE
+  PAYMENT_CREDIT
+  CONCESSION_CREDIT
+  CREDIT_NOTE
+  PAYMENT_REVERSAL
+  LATE_FINE
+}
+
 model School {
   id        String   @id @default(uuid())
   name      String
@@ -135,6 +178,14 @@ model School {
   examTerms             ExamTerm[]
   examPapers            ExamSubjectPaper[]
   studentMarks          StudentMark[]
+  feeHeads              FeeHead[]
+  feeStructures         FeeStructure[]
+  feeStructureItems     FeeStructureItem[]
+  studentConcessions    StudentConcession[]
+  feeInvoices           FeeInvoice[]
+  feePayments           FeePayment[]
+  feePaymentAllocations FeePaymentAllocation[]
+  financialLedger       FinancialLedgerEntry[]
 }
 
 model User {
@@ -213,6 +264,9 @@ model AcademicYear {
   timetableSlots        TimetableSlot[]
   homeworkEntries       HomeworkEntry[]
   examTerms             ExamTerm[]
+  feeStructures         FeeStructure[]
+  studentConcessions    StudentConcession[]
+  feeInvoices           FeeInvoice[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -345,6 +399,9 @@ model Student {
   attendanceRecords     AttendanceRecord[]
   notificationLogs      NotificationDeliveryLog[]
   studentMarks          StudentMark[]
+  concessions           StudentConcession[]
+  feeInvoices           FeeInvoice[]
+  financialLedger       FinancialLedgerEntry[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
@@ -678,4 +735,171 @@ model StudentMark {
 
   @@unique([schoolId, examPaperId, studentId])
   @@index([schoolId, studentId])
+}
+
+model FeeHead {
+  id          String   @id @default(uuid())
+  schoolId    String
+  code        String
+  name        String
+  isRecurring Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  school         School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  structureItems FeeStructureItem[]
+
+  @@unique([schoolId, code])
+  @@index([schoolId])
+}
+
+model FeeStructure {
+  id                     String         @id @default(uuid())
+  schoolId               String
+  academicYearId         String
+  gradeName              String
+  name                   String
+  frequency              FeeFrequency   @default(MONTHLY)
+  lateFinePerDayPaisa    Int            @default(0)
+  siblingDiscountPercent Int            @default(0)
+  approvalStatus         ApprovalStatus @default(DRAFT)
+  draftedById            String
+  approvedById           String?
+  approvedAt             DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  school       School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear       @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  items        FeeStructureItem[]
+
+  @@unique([schoolId, academicYearId, gradeName, name])
+  @@index([schoolId, approvalStatus])
+}
+
+model FeeStructureItem {
+  id             String @id @default(uuid())
+  schoolId       String
+  feeStructureId String
+  feeHeadId      String
+  amountPaisa    Int
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  feeStructure FeeStructure @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
+  feeHead      FeeHead      @relation(fields: [feeHeadId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, feeStructureId, feeHeadId])
+}
+
+model StudentConcession {
+  id              String         @id @default(uuid())
+  schoolId        String
+  academicYearId  String
+  studentId       String
+  title           String
+  discountPercent Int?
+  flatAmountPaisa Int?
+  approvalStatus  ApprovalStatus @default(DRAFT)
+  draftedById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  reason          String
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, studentId, approvalStatus])
+}
+
+model FeeInvoice {
+  id            String        @id @default(uuid())
+  schoolId      String
+  academicYearId String
+  studentId     String
+  invoiceNumber String
+  billingPeriod String
+  dueDate       DateTime      @db.Date
+  subtotalPaisa Int
+  discountPaisa Int           @default(0)
+  lateFinePaisa Int           @default(0)
+  totalPaisa    Int
+  paidPaisa     Int           @default(0)
+  status        InvoiceStatus @default(UNPAID)
+  lineItems     Json
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  school       School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear           @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  student      Student                @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  allocations  FeePaymentAllocation[]
+  ledger       FinancialLedgerEntry[]
+
+  @@unique([schoolId, invoiceNumber])
+  @@index([schoolId, studentId, status])
+  @@index([schoolId, dueDate, status])
+}
+
+model FeePayment {
+  id               String        @id @default(uuid())
+  schoolId         String
+  receiptNumber    String?
+  gatewayProvider  String
+  gatewaySessionId String?       @unique
+  idempotencyKey   String        @unique
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  amountPaisa      Int
+  referenceNo      String?
+  paidByUserId     String?
+  recordedByUserId String?
+  paidAt           DateTime?
+  reversedAt       DateTime?
+  reversalReason   String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  school      School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  allocations FeePaymentAllocation[]
+  ledger      FinancialLedgerEntry[]
+
+  @@unique([schoolId, receiptNumber])
+  @@index([schoolId, status])
+}
+
+model FeePaymentAllocation {
+  id          String @id @default(uuid())
+  schoolId    String
+  paymentId   String
+  invoiceId   String
+  amountPaisa Int
+
+  school  School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  payment FeePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, paymentId, invoiceId])
+}
+
+model FinancialLedgerEntry {
+  id          String          @id @default(uuid())
+  schoolId    String
+  studentId   String
+  invoiceId   String?
+  paymentId   String?
+  entryType   LedgerEntryType
+  amountPaisa Int
+  description String
+  actorUserId String?
+  createdAt   DateTime        @default(now())
+
+  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student Student     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  invoice FeeInvoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  payment FeePayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, studentId, createdAt])
+  @@index([schoolId, invoiceId])
 }

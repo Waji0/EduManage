@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type {
-  HomeworkEntryDto,
-  NotificationLogDto,
-  StudentAttendanceHistoryDto,
-  StudentDocumentDto,
-  StudentRecordDto,
-  StudentReportCardDto,
-  TimetableSlotDto,
+import {
+  formatPkrFromPaisa,
+  type CheckoutSessionDto,
+  type FeeInvoiceDto,
+  type FeePaymentDto,
+  type HomeworkEntryDto,
+  type NotificationLogDto,
+  type StudentAttendanceHistoryDto,
+  type StudentDocumentDto,
+  type StudentRecordDto,
+  type StudentReportCardDto,
+  type TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -36,6 +40,10 @@ export default function ParentDashboardPage() {
   const [homework, setHomework] = useState<HomeworkEntryDto[]>([]);
   const [timetable, setTimetable] = useState<TimetableSlotDto[]>([]);
   const [reportCards, setReportCards] = useState<StudentReportCardDto[]>([]);
+  const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
+  const [payments, setPayments] = useState<FeePaymentDto[]>([]);
+  const [paying, setPaying] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const activeChildId = selectedChildId ?? childrenList[0]?.id ?? null;
@@ -57,8 +65,10 @@ export default function ParentDashboardPage() {
       apiFetch<StudentReportCardDto[]>(
         `/exams/students/${activeChildId}/report-cards`,
       ),
+      apiFetch<FeeInvoiceDto[]>('/fees/invoices'),
+      apiFetch<FeePaymentDto[]>('/fees/payments'),
     ])
-      .then(([profile, docs, att, notif, hw, tt, cards]) => {
+      .then(([profile, docs, att, notif, hw, tt, cards, invs, pays]) => {
         if (!active) return;
         setStudent(profile);
         setDocuments(docs);
@@ -67,6 +77,8 @@ export default function ParentDashboardPage() {
         setHomework(hw);
         setTimetable(tt);
         setReportCards(cards);
+        setInvoices(invs);
+        setPayments(pays);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -78,6 +90,8 @@ export default function ParentDashboardPage() {
           setHomework([]);
           setTimetable([]);
           setReportCards([]);
+          setInvoices([]);
+          setPayments([]);
           setError(err instanceof Error ? err.message : 'Unable to load child');
         }
       });
@@ -132,6 +146,157 @@ export default function ParentDashboardPage() {
               {error}
             </div>
           )}
+          {notice && (
+            <div className="rounded-md border bg-muted p-3 text-sm">
+              {notice}
+            </div>
+          )}
+
+          {/* PROMINENT FEE DUES & COMBINED MULTI-CHILD CHECKOUT CARD */}
+          <Card>
+            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Fee Dues &amp; Online Payments</CardTitle>
+                <CardDescription>
+                  Combined checkout across all your verified children in PKR.
+                </CardDescription>
+              </div>
+              {invoices.some((i) => i.balancePaisa > 0) && (
+                <Button
+                  disabled={paying}
+                  onClick={async () => {
+                    const unpaidIds = invoices
+                      .filter((i) => i.balancePaisa > 0)
+                      .map((i) => i.id);
+                    if (unpaidIds.length === 0) return;
+                    setPaying(true);
+                    setError(null);
+                    setNotice(null);
+                    try {
+                      const session = await apiFetch<CheckoutSessionDto>(
+                        '/fees/checkout',
+                        {
+                          method: 'POST',
+                          body: JSON.stringify({ invoiceIds: unpaidIds }),
+                        },
+                      );
+                      if (session.isMock) {
+                        const rec = await apiFetch<{
+                          receiptNumber: string | null;
+                        }>('/fees/webhooks/mock-complete', {
+                          method: 'POST',
+                          body: JSON.stringify({ sessionId: session.sessionId }),
+                        });
+                        setNotice(
+                          `Dev Mock payment reconciled! Receipt ${rec.receiptNumber ?? ''} issued.`,
+                        );
+                        const [newInvs, newPays] = await Promise.all([
+                          apiFetch<FeeInvoiceDto[]>('/fees/invoices'),
+                          apiFetch<FeePaymentDto[]>('/fees/payments'),
+                        ]);
+                        setInvoices(newInvs);
+                        setPayments(newPays);
+                      } else {
+                        window.location.href = session.checkoutUrl;
+                      }
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Checkout failed',
+                      );
+                    } finally {
+                      setPaying(false);
+                    }
+                  }}
+                >
+                  {paying
+                    ? 'Processing...'
+                    : `Pay All Dues (${formatPkrFromPaisa(
+                        invoices.reduce((s, i) => s + i.balancePaisa, 0),
+                      )})`}
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              {invoices.length === 0 ? (
+                <p className="text-muted-foreground">
+                  No fee invoices issued yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {invoices.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border p-2.5 text-xs"
+                    >
+                      <div>
+                        <p className="font-medium">
+                          {inv.studentName} — {inv.invoiceNumber} (
+                          {inv.billingPeriod})
+                        </p>
+                        <p className="text-muted-foreground">
+                          Due: {inv.dueDate} · Total:{' '}
+                          {formatPkrFromPaisa(inv.totalPaisa)} · Balance:{' '}
+                          <strong>{formatPkrFromPaisa(inv.balancePaisa)}</strong>
+                        </p>
+                      </div>
+                      <Badge
+                        variant={
+                          inv.status === 'PAID' ? 'default' : 'destructive'
+                        }
+                      >
+                        {inv.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {payments.length > 0 && (
+                <div className="space-y-1 pt-2">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Recent Receipts:
+                  </p>
+                  {payments.slice(0, 3).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded border px-2.5 py-1.5 text-xs"
+                    >
+                      <span>
+                        {p.receiptNumber ?? 'PENDING'} ·{' '}
+                        {formatPkrFromPaisa(p.amountPaisa)} ({p.status})
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            const blob = await apiDownloadBlob(
+                              `/fees/payments/${p.id}/receipt.pdf`,
+                            );
+                            window.open(
+                              URL.createObjectURL(blob),
+                              '_blank',
+                              'noopener',
+                            );
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to open receipt PDF',
+                            );
+                          }
+                        }}
+                      >
+                        Receipt PDF
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
 
           {student && (
             <div className="grid gap-6 md:grid-cols-2">

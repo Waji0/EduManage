@@ -633,6 +633,171 @@ async function main(): Promise<void> {
         },
       });
     }
+
+    // Phase 6: Fee Heads, Approved Fee Structure & Sample PKR Invoices
+    const tuitionHead = await prisma.feeHead.upsert({
+      where: { schoolId_code: { schoolId: demoSchool.id, code: 'TUITION' } },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        code: 'TUITION',
+        name: 'Monthly Tuition Fee',
+        isRecurring: true,
+      },
+    });
+    const labHead = await prisma.feeHead.upsert({
+      where: { schoolId_code: { schoolId: demoSchool.id, code: 'LAB' } },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        code: 'LAB',
+        name: 'Computer & Science Lab Fee',
+        isRecurring: true,
+      },
+    });
+    await prisma.feeHead.upsert({
+      where: { schoolId_code: { schoolId: demoSchool.id, code: 'EXAM' } },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        code: 'EXAM',
+        name: 'Examination Fee',
+        isRecurring: false,
+      },
+    });
+
+    const feeStructure = await prisma.feeStructure.upsert({
+      where: {
+        schoolId_academicYearId_gradeName_name: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          gradeName: 'Grade 5',
+          name: 'Grade 5 Monthly Tuition & Lab',
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        academicYearId: academicYear.id,
+        gradeName: 'Grade 5',
+        name: 'Grade 5 Monthly Tuition & Lab',
+        frequency: 'MONTHLY',
+        lateFinePerDayPaisa: 10000, // PKR 100/day
+        siblingDiscountPercent: 10,
+        approvalStatus: 'APPROVED',
+        draftedById: demoAccountant.id,
+        approvedById: demoAdmin.id,
+        approvedAt: new Date(),
+      },
+    });
+
+    await prisma.feeStructureItem.upsert({
+      where: {
+        schoolId_feeStructureId_feeHeadId: {
+          schoolId: demoSchool.id,
+          feeStructureId: feeStructure.id,
+          feeHeadId: tuitionHead.id,
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        feeStructureId: feeStructure.id,
+        feeHeadId: tuitionHead.id,
+        amountPaisa: 1200000, // PKR 12,000
+      },
+    });
+
+    await prisma.feeStructureItem.upsert({
+      where: {
+        schoolId_feeStructureId_feeHeadId: {
+          schoolId: demoSchool.id,
+          feeStructureId: feeStructure.id,
+          feeHeadId: labHead.id,
+        },
+      },
+      update: {},
+      create: {
+        schoolId: demoSchool.id,
+        feeStructureId: feeStructure.id,
+        feeHeadId: labHead.id,
+        amountPaisa: 150000, // PKR 1,500
+      },
+    });
+
+    const existingInv1 = await prisma.feeInvoice.findFirst({
+      where: { schoolId: demoSchool.id, invoiceNumber: 'INV-2026-0001' },
+    });
+    if (!existingInv1) {
+      const inv1 = await prisma.feeInvoice.create({
+        data: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          studentId: student1.id,
+          invoiceNumber: 'INV-2026-0001',
+          billingPeriod: '2026-12',
+          dueDate: new Date('2027-01-10'),
+          subtotalPaisa: 1350000,
+          discountPaisa: 0,
+          lateFinePaisa: 0,
+          totalPaisa: 1350000,
+          paidPaisa: 0,
+          status: 'UNPAID',
+          lineItems: [
+            { headCode: 'TUITION', headName: 'Monthly Tuition Fee', amountPaisa: 1200000 },
+            { headCode: 'LAB', headName: 'Computer & Science Lab Fee', amountPaisa: 150000 },
+          ],
+        },
+      });
+      await prisma.financialLedgerEntry.create({
+        data: {
+          schoolId: demoSchool.id,
+          studentId: student1.id,
+          invoiceId: inv1.id,
+          entryType: 'INVOICE_CHARGE',
+          amountPaisa: 1350000,
+          description: 'Invoice INV-2026-0001 (2026-12)',
+          actorUserId: demoAccountant.id,
+        },
+      });
+    }
+
+    const existingInv2 = await prisma.feeInvoice.findFirst({
+      where: { schoolId: demoSchool.id, invoiceNumber: 'INV-2026-0002' },
+    });
+    if (!existingInv2) {
+      const inv2 = await prisma.feeInvoice.create({
+        data: {
+          schoolId: demoSchool.id,
+          academicYearId: academicYear.id,
+          studentId: student2.id,
+          invoiceNumber: 'INV-2026-0002',
+          billingPeriod: '2026-11',
+          dueDate: new Date('2026-12-10'), // Overdue for dues-aging demo
+          subtotalPaisa: 1350000,
+          discountPaisa: 0,
+          lateFinePaisa: 0,
+          totalPaisa: 1350000,
+          paidPaisa: 0,
+          status: 'UNPAID',
+          lineItems: [
+            { headCode: 'TUITION', headName: 'Monthly Tuition Fee', amountPaisa: 1200000 },
+            { headCode: 'LAB', headName: 'Computer & Science Lab Fee', amountPaisa: 150000 },
+          ],
+        },
+      });
+      await prisma.financialLedgerEntry.create({
+        data: {
+          schoolId: demoSchool.id,
+          studentId: student2.id,
+          invoiceId: inv2.id,
+          entryType: 'INVOICE_CHARGE',
+          amountPaisa: 1350000,
+          description: 'Invoice INV-2026-0002 (2026-11)',
+          actorUserId: demoAccountant.id,
+        },
+      });
+    }
   }
 
   // Guardianships
