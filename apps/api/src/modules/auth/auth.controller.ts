@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
   MfaSetupSchema,
@@ -72,6 +73,7 @@ export class AuthController {
   }
 
   @Post('staff/login')
+  @Throttle({ short: { ttl: 60_000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Staff login (Admin, Accountant, Teacher) with Argon2id' })
   async staffLogin(
@@ -96,6 +98,7 @@ export class AuthController {
   }
 
   @Post('mfa/verify')
+  @Throttle({ short: { ttl: 60_000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify 6-digit TOTP MFA code and issue session tokens' })
   async verifyMfa(
@@ -109,6 +112,7 @@ export class AuthController {
   }
 
   @Post('parent/otp/request')
+  @Throttle({ short: { ttl: 60_000, limit: 5 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Request passwordless +92 phone OTP for Parent login' })
   async requestParentOtp(
@@ -120,6 +124,7 @@ export class AuthController {
   }
 
   @Post('parent/otp/verify')
+  @Throttle({ short: { ttl: 60_000, limit: 10 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify Parent 6-digit OTP and issue session tokens' })
   async verifyParentOtp(

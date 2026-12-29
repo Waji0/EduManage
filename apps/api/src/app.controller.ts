@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { HealthResponse } from '@edumanage/shared';
 import { PrismaService } from './prisma/prisma.service.js';
 import { RedisService } from './redis/redis.service.js';
@@ -13,6 +14,7 @@ export class AppController {
   ) {}
 
   @Get('health')
+  @SkipThrottle()
   @ApiOperation({ summary: 'Check API, PostgreSQL, and Redis health' })
   @ApiResponse({ status: 200, description: 'Service health status' })
   async health(): Promise<HealthResponse> {

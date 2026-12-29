@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
+import { validateEnv } from './common/config/env.validation.js';
 import { PdfModule } from './common/pdf/pdf.module.js';
 import { StorageModule } from './common/storage/storage.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
@@ -21,7 +24,13 @@ import { RedisModule } from './redis/redis.module.js';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    ThrottlerModule.forRoot({
+      throttlers: [
+        { name: 'short', ttl: 10_000, limit: 30 },
+        { name: 'long', ttl: 60_000, limit: 200 },
+      ],
+    }),
     PrismaModule,
     RedisModule,
     StorageModule,
@@ -41,5 +50,11 @@ import { RedisModule } from './redis/redis.module.js';
     ReportsModule,
   ],
   controllers: [AppController],
+  providers: [
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}

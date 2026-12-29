@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
   CreateCheckoutSchema,
@@ -188,6 +189,7 @@ export class FeesController {
   }
 
   @Post('webhooks/stripe')
+  @SkipThrottle()
   @Public()
   @ApiOperation({ summary: 'Stripe webhook endpoint with rawBody signature verification & idempotency' })
   handleStripeWebhook(

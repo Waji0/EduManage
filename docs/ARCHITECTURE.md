@@ -84,3 +84,4 @@ flowchart LR
 - [Phase 5 — Examinations, Gradebook & Playwright PDF Report Cards](./phases/phase-5-exams-gradebook-pdf.md) ✅ Complete
 - [Phase 6 — Fees, Immutable Financial Ledger & Stripe Payments](./phases/phase-6-fees-ledger-stripe.md) ✅ Complete
 - [Phase 7 — Notices, Emergency Broadcast, Role Dashboards & Excel/PDF Exports](./phases/phase-7-notices-dashboards-exports.md) ✅ Complete
+- [Phase 8 — Security Hardening, E2E Suite, Backup/Restore Drill & Production Deployment](./phases/phase-8-hardening-deployment.md) ✅ Complete
