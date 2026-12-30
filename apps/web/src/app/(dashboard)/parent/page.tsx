@@ -9,8 +9,10 @@ import {
   type HomeworkEntryDto,
   type NoticeDto,
   type NotificationLogDto,
+  type ProfileCorrectionDto,
   type StudentAttendanceHistoryDto,
   type StudentDocumentDto,
+  type StudentLeaveDto,
   type StudentRecordDto,
   type StudentReportCardDto,
   type TimetableSlotDto,
@@ -24,6 +26,8 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { apiDownloadBlob, apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
 
@@ -44,6 +48,13 @@ export default function ParentDashboardPage() {
   const [invoices, setInvoices] = useState<FeeInvoiceDto[]>([]);
   const [payments, setPayments] = useState<FeePaymentDto[]>([]);
   const [notices, setNotices] = useState<NoticeDto[]>([]);
+  const [leaves, setLeaves] = useState<StudentLeaveDto[]>([]);
+  const [corrections, setCorrections] = useState<ProfileCorrectionDto[]>([]);
+  const [leaveFrom, setLeaveFrom] = useState('2026-12-30');
+  const [leaveTo, setLeaveTo] = useState('2026-12-30');
+  const [leaveReason, setLeaveReason] = useState('');
+  const [corrMedical, setCorrMedical] = useState('');
+  const [corrReason, setCorrReason] = useState('');
   const [busyAckId, setBusyAckId] = useState<string | null>(null);
   const [paying, setPaying] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -53,9 +64,16 @@ export default function ParentDashboardPage() {
 
   useEffect(() => {
     let active = true;
-    apiFetch<NoticeDto[]>('/notices')
-      .then((nots) => {
-        if (active) setNotices(nots);
+    Promise.all([
+      apiFetch<NoticeDto[]>('/notices'),
+      apiFetch<StudentLeaveDto[]>('/leaves'),
+      apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
+    ])
+      .then(([nots, lvs, corrs]) => {
+        if (!active) return;
+        setNotices(nots);
+        setLeaves(lvs);
+        setCorrections(corrs);
       })
       .catch(() => {
         // Non-blocking
@@ -716,6 +734,158 @@ export default function ParentDashboardPage() {
                       </div>
                     ))
                   )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Leave Applications ({leaves.length})</CardTitle>
+                  <CardDescription>
+                    Submit leave requests for {student.fullName} (approved by
+                    Class Teacher).
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <form
+                    className="space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!activeChildId) return;
+                      setError(null);
+                      setNotice(null);
+                      try {
+                        await apiFetch(`/leaves/students/${activeChildId}`, {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            fromDate: leaveFrom,
+                            toDate: leaveTo,
+                            reason: leaveReason,
+                          }),
+                        });
+                        setLeaveReason('');
+                        setNotice('Leave application submitted to Class Teacher.');
+                        setLeaves(await apiFetch<StudentLeaveDto[]>('/leaves'));
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to submit leave',
+                        );
+                      }
+                    }}
+                  >
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        type="date"
+                        value={leaveFrom}
+                        onChange={(e) => setLeaveFrom(e.target.value)}
+                        required
+                      />
+                      <Input
+                        type="date"
+                        value={leaveTo}
+                        onChange={(e) => setLeaveTo(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <Textarea
+                      rows={2}
+                      placeholder="Reason for leave (e.g., Medical appointment / fever)"
+                      value={leaveReason}
+                      onChange={(e) => setLeaveReason(e.target.value)}
+                      required
+                    />
+                    <Button size="sm" type="submit">
+                      Submit Leave Request
+                    </Button>
+                  </form>
+                  {leaves
+                    .filter((l) => l.studentId === activeChildId)
+                    .map((l) => (
+                      <div
+                        key={l.id}
+                        className="flex items-center justify-between rounded border px-2.5 py-1.5 text-xs"
+                      >
+                        <span>
+                          {l.fromDate} → {l.toDate}: {l.reason}
+                        </span>
+                        <Badge variant="outline">{l.status}</Badge>
+                      </div>
+                    ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Request Profile Correction</CardTitle>
+                  <CardDescription>
+                    Corrections enter the Admin approval queue before updating
+                    official records.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <form
+                    className="space-y-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!activeChildId) return;
+                      setError(null);
+                      setNotice(null);
+                      try {
+                        await apiFetch(
+                          `/profile-corrections/students/${activeChildId}`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              medicalFlags: corrMedical || null,
+                              reason: corrReason,
+                            }),
+                          },
+                        );
+                        setCorrMedical('');
+                        setCorrReason('');
+                        setNotice('Profile correction sent for Admin review.');
+                        setCorrections(
+                          await apiFetch<ProfileCorrectionDto[]>(
+                            '/profile-corrections',
+                          ),
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to submit correction',
+                        );
+                      }
+                    }}
+                  >
+                    <Input
+                      placeholder="Updated medical / allergy note"
+                      value={corrMedical}
+                      onChange={(e) => setCorrMedical(e.target.value)}
+                      required
+                    />
+                    <Input
+                      placeholder="Reason for update"
+                      value={corrReason}
+                      onChange={(e) => setCorrReason(e.target.value)}
+                      required
+                    />
+                    <Button size="sm" variant="outline" type="submit">
+                      Submit Correction
+                    </Button>
+                  </form>
+                  {corrections
+                    .filter((c) => c.studentId === activeChildId)
+                    .map((c) => (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between rounded border px-2.5 py-1.5 text-xs"
+                      >
+                        <span>{c.reason}</span>
+                        <Badge variant="outline">{c.status}</Badge>
+                      </div>
+                    ))}
                 </CardContent>
               </Card>
 

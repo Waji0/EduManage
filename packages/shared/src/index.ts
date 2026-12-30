@@ -1223,6 +1223,149 @@ export interface RoleDashboardDto {
   metrics: Record<string, number | string>;
 }
 
+/**
+ * Phase 9 (Release 2A): Promotions, Certificates/ID Cards, Student Leaves & Profile Corrections
+ */
+export const PromotionDecisionSchema = z.enum([
+  'PROMOTED',
+  'DETAINED',
+  'GRADUATED',
+]);
+export type PromotionDecision = z.infer<typeof PromotionDecisionSchema>;
+
+export const ExecutePromotionSchema = z.object({
+  sourceClassSectionId: z.string().uuid(),
+  targetAcademicYearId: z.string().uuid(),
+  targetClassSectionId: z.string().uuid().optional().nullable(),
+  items: z
+    .array(
+      z.object({
+        studentId: z.string().uuid(),
+        decision: PromotionDecisionSchema,
+        targetClassSectionId: z.string().uuid().optional().nullable(),
+      }),
+    )
+    .min(1),
+});
+export type ExecutePromotionInput = z.infer<typeof ExecutePromotionSchema>;
+
+export interface PromotionCandidateDto {
+  enrollmentId: string;
+  studentId: string;
+  admissionNo: string;
+  fullName: string;
+  rollNumber: number;
+  status: string;
+}
+
+export interface PromotionResultDto {
+  promotedCount: number;
+  detainedCount: number;
+  graduatedCount: number;
+}
+
+export const CertificateTypeSchema = z.enum([
+  'BONAFIDE',
+  'TRANSFER',
+  'ID_CARD',
+]);
+export type CertificateType = z.infer<typeof CertificateTypeSchema>;
+
+export const IssueCertificateSchema = z.object({
+  studentId: z.string().uuid(),
+  type: CertificateTypeSchema,
+  reason: z.string().trim().max(240).optional().nullable(),
+  conductRemark: z.string().trim().max(160).optional().nullable(),
+  markAsTransferred: z.boolean().optional().default(true),
+});
+export type IssueCertificateInput = z.infer<typeof IssueCertificateSchema>;
+
+export interface StudentCertificateDto {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  type: CertificateType;
+  serialNumber: string;
+  reason: string | null;
+  conductRemark: string | null;
+  issuedByName: string;
+  issuedAt: string;
+}
+
+export const RequestStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED']);
+export type RequestStatus = z.infer<typeof RequestStatusSchema>;
+
+export const CreateLeaveRequestSchema = z
+  .object({
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .refine((d) => d.toDate >= d.fromDate, {
+    message: 'toDate must be on or after fromDate',
+    path: ['toDate'],
+  });
+export type CreateLeaveRequestInput = z.infer<typeof CreateLeaveRequestSchema>;
+
+export const ReviewRequestSchema = z.object({
+  status: z.enum(['APPROVED', 'REJECTED']),
+  reviewNote: z.string().trim().max(300).optional().nullable(),
+});
+export type ReviewRequestInput = z.infer<typeof ReviewRequestSchema>;
+
+export interface StudentLeaveDto {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string | null;
+  parentName: string;
+  fromDate: string;
+  toDate: string;
+  reason: string;
+  status: RequestStatus;
+  reviewedByName: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export const CreateProfileCorrectionSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    medicalFlags: z.string().trim().max(500).optional().nullable(),
+    authorizedPickups: z.string().trim().max(500).optional().nullable(),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .refine(
+    (d) =>
+      d.fullName !== undefined ||
+      d.medicalFlags !== undefined ||
+      d.authorizedPickups !== undefined,
+    {
+      message: 'Provide at least one field to correct',
+    },
+  );
+export type CreateProfileCorrectionInput = z.infer<
+  typeof CreateProfileCorrectionSchema
+>;
+
+export interface ProfileCorrectionDto {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  parentName: string;
+  requestedChanges: Record<string, string | null>;
+  reason: string;
+  status: RequestStatus;
+  reviewedByName: string | null;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   data: T;

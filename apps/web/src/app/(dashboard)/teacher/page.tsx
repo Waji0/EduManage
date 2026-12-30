@@ -11,6 +11,7 @@ import type {
   MarkStatus,
   MonthlyAttendanceReportDto,
   NoticeDto,
+  StudentLeaveDto,
   StudentRecordDto,
   SubjectDto,
   TeacherAssignmentDto,
@@ -88,6 +89,7 @@ export default function TeacherDashboardPage() {
   const [hwInstructions, setHwInstructions] = useState('');
   const [hwFile, setHwFile] = useState<File | null>(null);
   const [notices, setNotices] = useState<NoticeDto[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<StudentLeaveDto[]>([]);
   const [classNoticeTitle, setClassNoticeTitle] = useState('');
   const [classNoticeBody, setClassNoticeBody] = useState('');
 
@@ -109,8 +111,9 @@ export default function TeacherDashboardPage() {
       apiFetch<HomeworkEntryDto[]>('/homework'),
       apiFetch<ExamPaperDto[]>('/exams/papers'),
       apiFetch<NoticeDto[]>('/notices'),
+      apiFetch<StudentLeaveDto[]>('/leaves'),
     ])
-      .then(([ta, stu, sched, subs, hw, papers, nots]) => {
+      .then(([ta, stu, sched, subs, hw, papers, nots, lvs]) => {
         if (!active) return;
         setAssignments(ta);
         setStudents(stu);
@@ -119,6 +122,7 @@ export default function TeacherDashboardPage() {
         setHomeworkList(hw);
         setExamPapers(papers);
         setNotices(nots);
+        setLeaveRequests(lvs);
         if (papers[0]) setSelectedPaperId((prev) => prev || papers[0].id);
         if (subs[0]) setHwSubjectId((prev) => prev || subs[0].id);
         const firstHomeroom =
@@ -395,6 +399,10 @@ export default function TeacherDashboardPage() {
           <TabsTrigger value="timetable">My Timetable</TabsTrigger>
           <TabsTrigger value="reports">Monthly &amp; Defaulters</TabsTrigger>
           <TabsTrigger value="notices">Notices ({notices.length})</TabsTrigger>
+          <TabsTrigger value="leaves">
+            Leave Requests (
+            {leaveRequests.filter((l) => l.status === 'PENDING').length})
+          </TabsTrigger>
           <TabsTrigger value="roster">Class Roster</TabsTrigger>
         </TabsList>
 
@@ -1024,6 +1032,115 @@ export default function TeacherDashboardPage() {
                   <p className="mt-1 text-muted-foreground">{n.body}</p>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: STUDENT LEAVE APPROVALS */}
+        <TabsContent value="leaves" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Homeroom Student Leave Requests</CardTitle>
+              <CardDescription>
+                Approve or reject leave applications submitted by parents for
+                your homeroom class.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {leaveRequests.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No student leave applications yet.
+                </p>
+              ) : (
+                leaveRequests.map((lv) => (
+                  <div
+                    key={lv.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {lv.studentName} ({lv.admissionNo}) · {lv.fromDate} →{' '}
+                        {lv.toDate}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {lv.reason}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant={
+                          lv.status === 'APPROVED'
+                            ? 'default'
+                            : lv.status === 'REJECTED'
+                              ? 'destructive'
+                              : 'secondary'
+                        }
+                      >
+                        {lv.status}
+                      </Badge>
+                      {lv.status === 'PENDING' && (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={submitting}
+                            onClick={async () => {
+                              setSubmitting(true);
+                              try {
+                                await apiFetch(`/leaves/${lv.id}/review`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ status: 'APPROVED' }),
+                                });
+                                const updated =
+                                  await apiFetch<StudentLeaveDto[]>('/leaves');
+                                setLeaveRequests(updated);
+                                setNotice('Leave request approved.');
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Approval failed',
+                                );
+                              } finally {
+                                setSubmitting(false);
+                              }
+                            }}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={submitting}
+                            onClick={async () => {
+                              setSubmitting(true);
+                              try {
+                                await apiFetch(`/leaves/${lv.id}/review`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ status: 'REJECTED' }),
+                                });
+                                const updated =
+                                  await apiFetch<StudentLeaveDto[]>('/leaves');
+                                setLeaveRequests(updated);
+                                setNotice('Leave request rejected.');
+                              } catch (err) {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Rejection failed',
+                                );
+                              } finally {
+                                setSubmitting(false);
+                              }
+                            }}
+                          >
+                            Reject
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </TabsContent>

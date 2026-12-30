@@ -9,12 +9,16 @@ import { StorageModule } from './common/storage/storage.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AuditModule } from './modules/audit/audit.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { CertificatesModule } from './modules/certificates/certificates.module.js';
 import { ExamsModule } from './modules/exams/exams.module.js';
 import { FeesModule } from './modules/fees/fees.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
 import { HomeworkModule } from './modules/homework/homework.module.js';
+import { LeavesModule } from './modules/leaves/leaves.module.js';
 import { NoticesModule } from './modules/notices/notices.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
+import { ProfileCorrectionsModule } from './modules/profile-corrections/profile-corrections.module.js';
+import { PromotionsModule } from './modules/promotions/promotions.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { SchoolSetupModule } from './modules/school-setup/school-setup.module.js';
 import { SisModule } from './modules/sis/sis.module.js';
@@ -48,6 +52,10 @@ import { RedisModule } from './redis/redis.module.js';
     FeesModule,
     NoticesModule,
     ReportsModule,
+    PromotionsModule,
+    CertificatesModule,
+    LeavesModule,
+    ProfileCorrectionsModule,
   ],
   controllers: [AppController],
   providers: [

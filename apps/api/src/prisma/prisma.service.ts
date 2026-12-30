@@ -36,6 +36,9 @@ const TENANT_MODELS = new Set([
   'FinancialLedgerEntry',
   'Notice',
   'NoticeAcknowledgement',
+  'StudentCertificate',
+  'StudentLeaveRequest',
+  'ProfileCorrectionRequest',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([

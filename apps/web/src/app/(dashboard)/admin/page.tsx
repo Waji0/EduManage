@@ -7,6 +7,7 @@ import {
   type AdmissionDto,
   type AuditLogEntry,
   type CalendarEventDto,
+  type CertificateType,
   type ClassSectionDto,
   type CsvImportResult,
   type DayOfWeek,
@@ -19,10 +20,13 @@ import {
   type NoticeDto,
   type NoticePriority,
   type NotificationLogDto,
+  type ProfileCorrectionDto,
   type RoleDashboardDto,
   type SchoolSettingsDto,
   type StaffMemberDto,
+  type StudentCertificateDto,
   type StudentConcessionDto,
+  type StudentLeaveDto,
   type StudentRecordDto,
   type SubjectDto,
   type TeacherAssignmentDto,
@@ -79,6 +83,14 @@ export default function AdminDashboardPage() {
   const [dashboard, setDashboard] = useState<RoleDashboardDto | null>(null);
   const [notices, setNotices] = useState<NoticeDto[]>([]);
   const [settings, setSettings] = useState<SchoolSettingsDto | null>(null);
+  const [certificates, setCertificates] = useState<StudentCertificateDto[]>([]);
+  const [leaveRequests, setLeaveRequests] = useState<StudentLeaveDto[]>([]);
+  const [corrections, setCorrections] = useState<ProfileCorrectionDto[]>([]);
+
+  // Certificate issuer form state
+  const [certStudentId, setCertStudentId] = useState('');
+  const [certType, setCertType] = useState<CertificateType>('BONAFIDE');
+  const [certReason, setCertReason] = useState('');
 
   // Notice / Emergency Broadcast composer
   const [noticeTitle, setNoticeTitle] = useState('');
@@ -133,7 +145,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg] =
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs] =
         await Promise.all([
           apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
           apiFetch<ClassSectionDto[]>('/school-setup/classes'),
@@ -155,6 +167,9 @@ export default function AdminDashboardPage() {
           apiFetch<RoleDashboardDto>('/reports/dashboard'),
           apiFetch<NoticeDto[]>('/notices'),
           apiFetch<SchoolSettingsDto>('/school-settings'),
+          apiFetch<StudentCertificateDto[]>('/certificates'),
+          apiFetch<StudentLeaveDto[]>('/leaves'),
+          apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
         ]);
       setYears(y);
       setClasses(c);
@@ -176,6 +191,9 @@ export default function AdminDashboardPage() {
       setDashboard(dash);
       setNotices(nots);
       setSettings(cfg);
+      setCertificates(certs);
+      setLeaveRequests(lvs);
+      setCorrections(corrs);
       setSchoolName(cfg.name);
       setSchoolMotto(cfg.motto ?? '');
       setSchoolAddress(cfg.address ?? '');
@@ -212,8 +230,11 @@ export default function AdminDashboardPage() {
       apiFetch<RoleDashboardDto>('/reports/dashboard'),
       apiFetch<NoticeDto[]>('/notices'),
       apiFetch<SchoolSettingsDto>('/school-settings'),
+      apiFetch<StudentCertificateDto[]>('/certificates'),
+      apiFetch<StudentLeaveDto[]>('/leaves'),
+      apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -235,6 +256,10 @@ export default function AdminDashboardPage() {
         setDashboard(dash);
         setNotices(nots);
         setSettings(cfg);
+        setCertificates(certs);
+        setLeaveRequests(lvs);
+        setCorrections(corrs);
+        if (stu[0]) setCertStudentId((prev) => prev || stu[0].id);
         setSchoolName(cfg.name);
         setSchoolMotto(cfg.motto ?? '');
         setSchoolAddress(cfg.address ?? '');
@@ -319,6 +344,57 @@ export default function AdminDashboardPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete notice');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleIssueCertificate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!certStudentId) return;
+    setBusyId('issue-cert');
+    setError(null);
+    setNotice(null);
+    try {
+      const issued = await apiFetch<StudentCertificateDto>('/certificates', {
+        method: 'POST',
+        body: JSON.stringify({
+          studentId: certStudentId,
+          type: certType,
+          reason: certReason || null,
+          markAsTransferred: certType === 'TRANSFER',
+        }),
+      });
+      setCertReason('');
+      setNotice(
+        `Issued ${issued.type} (${issued.serialNumber}) for ${issued.studentName}.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to issue certificate',
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleReviewRequest = async (
+    kind: 'leaves' | 'profile-corrections',
+    id: string,
+    status: 'APPROVED' | 'REJECTED',
+  ) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await apiFetch(`/${kind}/${id}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setNotice(`Marked request ${status}.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Review failed');
     } finally {
       setBusyId(null);
     }
@@ -701,6 +777,15 @@ export default function AdminDashboardPage() {
           <TabsTrigger value="staff">Staff &amp; Assignments</TabsTrigger>
           <TabsTrigger value="alerts">Alert Delivery Logs</TabsTrigger>
           <TabsTrigger value="guardianships">Guardianships</TabsTrigger>
+          <TabsTrigger value="certificates">
+            Certificates &amp; IDs ({certificates.length})
+          </TabsTrigger>
+          <TabsTrigger value="requests">
+            Leaves &amp; Corrections (
+            {leaveRequests.filter((l) => l.status === 'PENDING').length +
+              corrections.filter((c) => c.status === 'PENDING').length}
+            )
+          </TabsTrigger>
           <TabsTrigger value="settings">School Settings</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
         </TabsList>
@@ -1802,6 +1887,219 @@ export default function AdminDashboardPage() {
                   >
                     Delete
                   </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: CERTIFICATES & STUDENT ID CARDS */}
+        <TabsContent value="certificates" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Issue Official Certificate / Student ID Card</CardTitle>
+              <CardDescription>
+                Generates school-branded A4 Bonafide, Transfer Certificate (TC),
+                or QR Student ID Card PDFs.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={handleIssueCertificate}
+                className="grid gap-3 sm:grid-cols-4"
+              >
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={certStudentId}
+                  onChange={(e) => setCertStudentId(e.target.value)}
+                  required
+                >
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.admissionNo})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="rounded-md border bg-background px-3 py-2 text-sm"
+                  value={certType}
+                  onChange={(e) =>
+                    setCertType(e.target.value as CertificateType)
+                  }
+                >
+                  <option value="BONAFIDE">Bonafide Certificate</option>
+                  <option value="ID_CARD">Student ID Card (with QR)</option>
+                  <option value="TRANSFER">Transfer Certificate (TC)</option>
+                </select>
+                <Input
+                  placeholder="Purpose / reason (optional)"
+                  value={certReason}
+                  onChange={(e) => setCertReason(e.target.value)}
+                />
+                <Button type="submit" disabled={busyId === 'issue-cert'}>
+                  Issue Certificate
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Issued Certificates ({certificates.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {certificates.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+                >
+                  <div>
+                    <Badge variant="outline" className="mr-2">
+                      {c.serialNumber}
+                    </Badge>
+                    <span className="font-semibold">{c.studentName}</span> ·{' '}
+                    {c.type}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void handleDownloadExport(
+                        `/certificates/${c.id}/pdf`,
+                        `${c.serialNumber}.pdf`,
+                      )
+                    }
+                  >
+                    Download PDF
+                  </Button>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: LEAVES & PROFILE CORRECTIONS */}
+        <TabsContent value="requests" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Parent Profile Correction Queue ({corrections.length})
+              </CardTitle>
+              <CardDescription>
+                Approving atomically updates the student record with full
+                before/after audit trail.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {corrections.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+                >
+                  <div className="space-y-1">
+                    <p className="font-medium">
+                      {c.studentName} ({c.admissionNo}) — requested by{' '}
+                      {c.parentName}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Changes: {JSON.stringify(c.requestedChanges)} · Reason:{' '}
+                      {c.reason}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        c.status === 'APPROVED'
+                          ? 'default'
+                          : c.status === 'REJECTED'
+                            ? 'destructive'
+                            : 'secondary'
+                      }
+                    >
+                      {c.status}
+                    </Badge>
+                    {c.status === 'PENDING' && (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={busyId === c.id}
+                          onClick={() =>
+                            void handleReviewRequest(
+                              'profile-corrections',
+                              c.id,
+                              'APPROVED',
+                            )
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === c.id}
+                          onClick={() =>
+                            void handleReviewRequest(
+                              'profile-corrections',
+                              c.id,
+                              'REJECTED',
+                            )
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Student Leave Oversight ({leaveRequests.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {leaveRequests.map((lv) => (
+                <div
+                  key={lv.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {lv.studentName} ({lv.className ?? 'Unassigned'}) ·{' '}
+                      {lv.fromDate} → {lv.toDate}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Parent: {lv.parentName} · {lv.reason}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">{lv.status}</Badge>
+                    {lv.status === 'PENDING' && (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={busyId === lv.id}
+                          onClick={() =>
+                            void handleReviewRequest('leaves', lv.id, 'APPROVED')
+                          }
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === lv.id}
+                          onClick={() =>
+                            void handleReviewRequest('leaves', lv.id, 'REJECTED')
+                          }
+                        >
+                          Reject
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </CardContent>

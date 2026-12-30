@@ -160,6 +160,18 @@ enum NoticeAudience {
   CLASS_SECTION
 }
 
+enum CertificateType {
+  BONAFIDE
+  TRANSFER
+  ID_CARD
+}
+
+enum RequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model School {
   id                           String   @id @default(uuid())
   name                         String
@@ -208,6 +220,9 @@ model School {
   financialLedger       FinancialLedgerEntry[]
   notices               Notice[]
   noticeAcks            NoticeAcknowledgement[]
+  studentCertificates   StudentCertificate[]
+  studentLeaveRequests  StudentLeaveRequest[]
+  profileCorrections    ProfileCorrectionRequest[]
 }
 
 model User {
@@ -243,6 +258,11 @@ model User {
   marksEntered          StudentMark[]             @relation("MarksEnteredBy")
   authoredNotices       Notice[]                  @relation("NoticeAuthor")
   noticeAcks            NoticeAcknowledgement[]   @relation("NoticeAcknowledger")
+  issuedCertificates    StudentCertificate[]      @relation("CertificateIssuer")
+  submittedLeaves       StudentLeaveRequest[]     @relation("LeaveRequester")
+  reviewedLeaves        StudentLeaveRequest[]     @relation("LeaveReviewer")
+  submittedCorrections  ProfileCorrectionRequest[] @relation("CorrectionRequester")
+  reviewedCorrections   ProfileCorrectionRequest[] @relation("CorrectionReviewer")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -427,6 +447,9 @@ model Student {
   concessions           StudentConcession[]
   feeInvoices           FeeInvoice[]
   financialLedger       FinancialLedgerEntry[]
+  certificates          StudentCertificate[]
+  leaveRequests         StudentLeaveRequest[]
+  profileCorrections    ProfileCorrectionRequest[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
@@ -969,4 +992,70 @@ model NoticeAcknowledgement {
 
   @@unique([schoolId, noticeId, userId])
   @@index([schoolId, noticeId])
+}
+
+model StudentCertificate {
+  id             String          @id @default(uuid())
+  schoolId       String
+  studentId      String
+  type           CertificateType
+  serialNumber   String
+  reason         String?
+  conductRemark  String?
+  issuedByUserId String
+  issuedAt       DateTime        @default(now())
+
+  school   School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  issuedBy User    @relation("CertificateIssuer", fields: [issuedByUserId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, serialNumber])
+  @@index([schoolId, studentId])
+}
+
+model StudentLeaveRequest {
+  id               String        @id @default(uuid())
+  schoolId         String
+  studentId        String
+  parentUserId     String
+  fromDate         DateTime      @db.Date
+  toDate           DateTime      @db.Date
+  reason           String
+  status           RequestStatus @default(PENDING)
+  reviewedByUserId String?
+  reviewNote       String?
+  reviewedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  school     School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parent     User    @relation("LeaveRequester", fields: [parentUserId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("LeaveReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, status, createdAt])
+  @@index([schoolId, studentId])
+}
+
+model ProfileCorrectionRequest {
+  id               String        @id @default(uuid())
+  schoolId         String
+  studentId        String
+  parentUserId     String
+  requestedChanges Json
+  reason           String
+  status           RequestStatus @default(PENDING)
+  reviewedByUserId String?
+  reviewNote       String?
+  reviewedAt       DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  school     School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student    Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parent     User    @relation("CorrectionRequester", fields: [parentUserId], references: [id], onDelete: Cascade)
+  reviewedBy User?   @relation("CorrectionReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, status, createdAt])
+  @@index([schoolId, studentId])
 }
