@@ -7,14 +7,18 @@ import {
   type FeeInvoiceDto,
   type FeePaymentDto,
   type HomeworkEntryDto,
+  type MessageThreadDto,
   type NoticeDto,
   type NotificationLogDto,
   type ProfileCorrectionDto,
+  type PtmEventDto,
+  type PtmSlotDto,
   type StudentAttendanceHistoryDto,
   type StudentDocumentDto,
   type StudentLeaveDto,
   type StudentRecordDto,
   type StudentReportCardDto,
+  type ThreadMessageDto,
   type TimetableSlotDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
@@ -50,6 +54,13 @@ export default function ParentDashboardPage() {
   const [notices, setNotices] = useState<NoticeDto[]>([]);
   const [leaves, setLeaves] = useState<StudentLeaveDto[]>([]);
   const [corrections, setCorrections] = useState<ProfileCorrectionDto[]>([]);
+  const [ptmEvents, setPtmEvents] = useState<PtmEventDto[]>([]);
+  const [ptmSlots, setPtmSlots] = useState<PtmSlotDto[]>([]);
+  const [selectedPtmId, setSelectedPtmId] = useState<string>('');
+  const [threads, setThreads] = useState<MessageThreadDto[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>('');
+  const [threadMessages, setThreadMessages] = useState<ThreadMessageDto[]>([]);
+  const [replyBody, setReplyBody] = useState('');
   const [leaveFrom, setLeaveFrom] = useState('2026-12-30');
   const [leaveTo, setLeaveTo] = useState('2026-12-30');
   const [leaveReason, setLeaveReason] = useState('');
@@ -68,12 +79,16 @@ export default function ParentDashboardPage() {
       apiFetch<NoticeDto[]>('/notices'),
       apiFetch<StudentLeaveDto[]>('/leaves'),
       apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
+      apiFetch<PtmEventDto[]>('/ptm/events'),
+      apiFetch<MessageThreadDto[]>('/messaging/threads'),
     ])
-      .then(([nots, lvs, corrs]) => {
+      .then(([nots, lvs, corrs, ptms, ths]) => {
         if (!active) return;
         setNotices(nots);
         setLeaves(lvs);
         setCorrections(corrs);
+        setPtmEvents(ptms);
+        setThreads(ths);
       })
       .catch(() => {
         // Non-blocking
@@ -886,6 +901,173 @@ export default function ParentDashboardPage() {
                         <Badge variant="outline">{c.status}</Badge>
                       </div>
                     ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>PTM Slot Booking ({ptmEvents.length})</CardTitle>
+                  <CardDescription>
+                    Select an upcoming Parent–Teacher Meeting to book a 15-minute
+                    slot for {student.fullName}.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  <div className="flex flex-wrap gap-2">
+                    {ptmEvents.map((ev) => (
+                      <Button
+                        key={ev.id}
+                        size="sm"
+                        variant={selectedPtmId === ev.id ? 'default' : 'outline'}
+                        onClick={async () => {
+                          setSelectedPtmId(ev.id);
+                          try {
+                            setPtmSlots(
+                              await apiFetch<PtmSlotDto[]>(
+                                `/ptm/events/${ev.id}/slots`,
+                              ),
+                            );
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to load PTM slots',
+                            );
+                          }
+                        }}
+                      >
+                        {ev.title} ({ev.date})
+                      </Button>
+                    ))}
+                  </div>
+                  {ptmSlots.slice(0, 8).map((slot) => (
+                    <div
+                      key={slot.id}
+                      className="flex items-center justify-between rounded border px-2.5 py-1.5"
+                    >
+                      <span>
+                        <strong>{slot.teacherName}</strong> · {slot.startTime}–
+                        {slot.endTime}
+                      </span>
+                      {slot.status === 'OPEN' ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            if (!activeChildId) return;
+                            try {
+                              await apiFetch(`/ptm/slots/${slot.id}/book`, {
+                                method: 'POST',
+                                body: JSON.stringify({
+                                  studentId: activeChildId,
+                                }),
+                              });
+                              setNotice(
+                                `Booked PTM slot ${slot.startTime}–${slot.endTime} with ${slot.teacherName}.`,
+                              );
+                              setPtmSlots(
+                                await apiFetch<PtmSlotDto[]>(
+                                  `/ptm/events/${selectedPtmId}/slots`,
+                                ),
+                              );
+                            } catch (err) {
+                              setError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Booking failed',
+                              );
+                            }
+                          }}
+                        >
+                          Book
+                        </Button>
+                      ) : (
+                        <Badge variant="secondary">{slot.status}</Badge>
+                      )}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Messages with Teachers ({threads.length})</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  <div className="flex flex-wrap gap-2">
+                    {threads.map((th) => (
+                      <Button
+                        key={th.id}
+                        size="sm"
+                        variant={activeThreadId === th.id ? 'default' : 'outline'}
+                        onClick={async () => {
+                          setActiveThreadId(th.id);
+                          try {
+                            setThreadMessages(
+                              await apiFetch<ThreadMessageDto[]>(
+                                `/messaging/threads/${th.id}/messages`,
+                              ),
+                            );
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Unable to load thread',
+                            );
+                          }
+                        }}
+                      >
+                        {th.teacherName}: {th.subject}
+                      </Button>
+                    ))}
+                  </div>
+                  {activeThreadId && (
+                    <div className="space-y-1.5 rounded border p-2.5">
+                      {threadMessages.map((m) => (
+                        <p key={m.id}>
+                          <strong>{m.senderName}:</strong> {m.body}
+                        </p>
+                      ))}
+                      <form
+                        className="flex gap-2 pt-2"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!replyBody.trim()) return;
+                          try {
+                            await apiFetch(
+                              `/messaging/threads/${activeThreadId}/messages`,
+                              {
+                                method: 'POST',
+                                body: JSON.stringify({ body: replyBody }),
+                              },
+                            );
+                            setReplyBody('');
+                            setThreadMessages(
+                              await apiFetch<ThreadMessageDto[]>(
+                                `/messaging/threads/${activeThreadId}/messages`,
+                              ),
+                            );
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Reply failed',
+                            );
+                          }
+                        }}
+                      >
+                        <Input
+                          placeholder="Reply to teacher..."
+                          value={replyBody}
+                          onChange={(e) => setReplyBody(e.target.value)}
+                          required
+                        />
+                        <Button size="sm" type="submit">
+                          Send
+                        </Button>
+                      </form>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

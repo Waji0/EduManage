@@ -16,11 +16,13 @@ import {
   type ExamTermDto,
   type FeeStructureDto,
   type GuardianshipRecord,
+  type MessageThreadDto,
   type NoticeAudience,
   type NoticeDto,
   type NoticePriority,
   type NotificationLogDto,
   type ProfileCorrectionDto,
+  type PtmEventDto,
   type RoleDashboardDto,
   type SchoolSettingsDto,
   type StaffMemberDto,
@@ -31,6 +33,7 @@ import {
   type SubjectDto,
   type TeacherAssignmentDto,
   type TimetableSlotDto,
+  type TimetableSubstitutionDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -86,6 +89,15 @@ export default function AdminDashboardPage() {
   const [certificates, setCertificates] = useState<StudentCertificateDto[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<StudentLeaveDto[]>([]);
   const [corrections, setCorrections] = useState<ProfileCorrectionDto[]>([]);
+  const [ptmEvents, setPtmEvents] = useState<PtmEventDto[]>([]);
+  const [messageThreads, setMessageThreads] = useState<MessageThreadDto[]>([]);
+  const [substitutions, setSubstitutions] = useState<TimetableSubstitutionDto[]>([]);
+
+  // PTM event creator form
+  const [ptmTitle, setPtmTitle] = useState('Term 1 Parent-Teacher Meeting');
+  const [ptmDate, setPtmDate] = useState('2027-01-10');
+  const [ptmStart, setPtmStart] = useState('09:00');
+  const [ptmEnd, setPtmEnd] = useState('12:00');
 
   // Certificate issuer form state
   const [certStudentId, setCertStudentId] = useState('');
@@ -145,7 +157,7 @@ export default function AdminDashboardPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs] =
+      const [y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs, ptms, threads, subs] =
         await Promise.all([
           apiFetch<AcademicYearDto[]>('/school-setup/academic-years'),
           apiFetch<ClassSectionDto[]>('/school-setup/classes'),
@@ -170,6 +182,9 @@ export default function AdminDashboardPage() {
           apiFetch<StudentCertificateDto[]>('/certificates'),
           apiFetch<StudentLeaveDto[]>('/leaves'),
           apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
+          apiFetch<PtmEventDto[]>('/ptm/events'),
+          apiFetch<MessageThreadDto[]>('/messaging/threads'),
+          apiFetch<TimetableSubstitutionDto[]>('/timetable/substitutions'),
         ]);
       setYears(y);
       setClasses(c);
@@ -194,6 +209,9 @@ export default function AdminDashboardPage() {
       setCertificates(certs);
       setLeaveRequests(lvs);
       setCorrections(corrs);
+      setPtmEvents(ptms);
+      setMessageThreads(threads);
+      setSubstitutions(subs);
       setSchoolName(cfg.name);
       setSchoolMotto(cfg.motto ?? '');
       setSchoolAddress(cfg.address ?? '');
@@ -233,8 +251,11 @@ export default function AdminDashboardPage() {
       apiFetch<StudentCertificateDto[]>('/certificates'),
       apiFetch<StudentLeaveDto[]>('/leaves'),
       apiFetch<ProfileCorrectionDto[]>('/profile-corrections'),
+      apiFetch<PtmEventDto[]>('/ptm/events'),
+      apiFetch<MessageThreadDto[]>('/messaging/threads'),
+      apiFetch<TimetableSubstitutionDto[]>('/timetable/substitutions'),
     ])
-      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs]) => {
+      .then(([y, c, s, cal, st, ta, adm, stu, g, a, n, tt, et, ep, fs, con, da, dash, nots, cfg, certs, lvs, corrs, ptms, threads, subs]) => {
         if (!active) return;
         setYears(y);
         setClasses(c);
@@ -259,6 +280,9 @@ export default function AdminDashboardPage() {
         setCertificates(certs);
         setLeaveRequests(lvs);
         setCorrections(corrs);
+        setPtmEvents(ptms);
+        setMessageThreads(threads);
+        setSubstitutions(subs);
         if (stu[0]) setCertStudentId((prev) => prev || stu[0].id);
         setSchoolName(cfg.name);
         setSchoolMotto(cfg.motto ?? '');
@@ -395,6 +419,54 @@ export default function AdminDashboardPage() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Review failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreatePtmEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentYear) return;
+    setBusyId('create-ptm');
+    setError(null);
+    setNotice(null);
+    try {
+      const ev = await apiFetch<PtmEventDto>('/ptm/events', {
+        method: 'POST',
+        body: JSON.stringify({
+          academicYearId: currentYear.id,
+          title: ptmTitle,
+          date: ptmDate,
+          startTime: ptmStart,
+          endTime: ptmEnd,
+          slotDurationMin: 15,
+        }),
+      });
+      setNotice(
+        `Created PTM "${ev.title}" with ${ev.totalSlots} auto-generated teacher slots.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create PTM');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleToggleThreadLock = async (thread: MessageThreadDto) => {
+    setBusyId(thread.id);
+    setError(null);
+    try {
+      await apiFetch(`/messaging/threads/${thread.id}/lock`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isLocked: !thread.isLocked }),
+      });
+      setNotice(
+        `Thread "${thread.subject}" ${!thread.isLocked ? 'locked' : 'unlocked'}.`,
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Moderation failed');
     } finally {
       setBusyId(null);
     }
@@ -785,6 +857,9 @@ export default function AdminDashboardPage() {
             {leaveRequests.filter((l) => l.status === 'PENDING').length +
               corrections.filter((c) => c.status === 'PENDING').length}
             )
+          </TabsTrigger>
+          <TabsTrigger value="ptm">
+            PTM &amp; Moderation ({ptmEvents.length})
           </TabsTrigger>
           <TabsTrigger value="settings">School Settings</TabsTrigger>
           <TabsTrigger value="audit">Audit Log</TabsTrigger>
@@ -2102,6 +2177,143 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: PTM EVENTS, MODERATION & SUBSTITUTIONS */}
+        <TabsContent value="ptm" className="space-y-6 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Create PTM Event (Auto-Generate 15-Min Slots)</CardTitle>
+              <CardDescription>
+                Generates bookable slots for all active teachers so parents can
+                book online.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={handleCreatePtmEvent}
+                className="grid gap-3 sm:grid-cols-5"
+              >
+                <Input
+                  value={ptmTitle}
+                  onChange={(e) => setPtmTitle(e.target.value)}
+                  placeholder="PTM Title"
+                  required
+                />
+                <Input
+                  type="date"
+                  value={ptmDate}
+                  onChange={(e) => setPtmDate(e.target.value)}
+                  required
+                />
+                <Input
+                  type="time"
+                  value={ptmStart}
+                  onChange={(e) => setPtmStart(e.target.value)}
+                  required
+                />
+                <Input
+                  type="time"
+                  value={ptmEnd}
+                  onChange={(e) => setPtmEnd(e.target.value)}
+                  required
+                />
+                <Button type="submit" disabled={busyId === 'create-ptm'}>
+                  Create PTM
+                </Button>
+              </form>
+              <div className="mt-4 space-y-2">
+                {ptmEvents.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="flex items-center justify-between rounded border p-2.5 text-xs"
+                  >
+                    <span>
+                      <strong>{ev.title}</strong> · {ev.date} ({ev.startTime}–
+                      {ev.endTime})
+                    </span>
+                    <Badge variant="outline">
+                      {ev.bookedSlots} / {ev.totalSlots} booked
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Parent–Teacher Messaging Moderation ({messageThreads.length})
+              </CardTitle>
+              <CardDescription>
+                Lock threads to halt further replies; every moderation action is
+                audit-logged.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {messageThreads.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No message threads yet.
+                </p>
+              ) : (
+                messageThreads.map((th) => (
+                  <div
+                    key={th.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-medium">
+                        {th.subject} ({th.studentName})
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Parent: {th.parentName} ↔ Teacher: {th.teacherName} ·{' '}
+                        {th.messageCount} message(s)
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={th.isLocked ? 'default' : 'outline'}
+                      disabled={busyId === th.id}
+                      onClick={() => void handleToggleThreadLock(th)}
+                    >
+                      {th.isLocked ? 'Unlock Thread' : 'Lock Thread'}
+                    </Button>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                Active Timetable Substitutions ({substitutions.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              {substitutions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No teacher substitutions assigned yet.
+                </p>
+              ) : (
+                substitutions.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="flex items-center justify-between rounded border p-2.5"
+                  >
+                    <span>
+                      <strong>{sub.date}</strong> {sub.startTime}–{sub.endTime} ·{' '}
+                      {sub.className} ({sub.subjectName}):{' '}
+                      {sub.originalTeacherName} →{' '}
+                      <strong>{sub.substituteTeacherName}</strong>
+                    </span>
+                    <Badge variant="secondary">{sub.reason ?? 'Cover'}</Badge>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </TabsContent>

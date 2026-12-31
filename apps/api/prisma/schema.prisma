@@ -172,6 +172,12 @@ enum RequestStatus {
   REJECTED
 }
 
+enum PtmSlotStatus {
+  OPEN
+  BOOKED
+  CANCELLED
+}
+
 model School {
   id                           String   @id @default(uuid())
   name                         String
@@ -223,6 +229,11 @@ model School {
   studentCertificates   StudentCertificate[]
   studentLeaveRequests  StudentLeaveRequest[]
   profileCorrections    ProfileCorrectionRequest[]
+  messageThreads        MessageThread[]
+  threadMessages        ThreadMessage[]
+  ptmEvents             PtmEvent[]
+  ptmSlots              PtmSlot[]
+  substitutions         TimetableSubstitution[]
 }
 
 model User {
@@ -263,6 +274,12 @@ model User {
   reviewedLeaves        StudentLeaveRequest[]     @relation("LeaveReviewer")
   submittedCorrections  ProfileCorrectionRequest[] @relation("CorrectionRequester")
   reviewedCorrections   ProfileCorrectionRequest[] @relation("CorrectionReviewer")
+  parentThreads         MessageThread[]            @relation("ThreadParent")
+  teacherThreads        MessageThread[]            @relation("ThreadTeacher")
+  sentMessages          ThreadMessage[]            @relation("MessageSender")
+  ptmSlotsAsTeacher     PtmSlot[]                  @relation("PtmTeacher")
+  ptmSlotsBooked        PtmSlot[]                  @relation("PtmParent")
+  substitutionsAssigned TimetableSubstitution[]    @relation("SubstituteTeacher")
 
   @@unique([schoolId, email])
   @@unique([schoolId, phone])
@@ -311,6 +328,7 @@ model AcademicYear {
   feeStructures         FeeStructure[]
   studentConcessions    StudentConcession[]
   feeInvoices           FeeInvoice[]
+  ptmEvents             PtmEvent[]
 
   @@unique([schoolId, name])
   @@index([schoolId, isCurrent])
@@ -450,6 +468,8 @@ model Student {
   certificates          StudentCertificate[]
   leaveRequests         StudentLeaveRequest[]
   profileCorrections    ProfileCorrectionRequest[]
+  messageThreads        MessageThread[]
+  ptmSlots              PtmSlot[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId, status])
@@ -664,6 +684,7 @@ model TimetableSlot {
   classSection ClassSection @relation(fields: [classSectionId], references: [id], onDelete: Cascade)
   subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   teacher      User         @relation("TimetableTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  substitutions TimetableSubstitution[]
 
   @@index([schoolId, academicYearId, dayOfWeek])
   @@index([schoolId, classSectionId, dayOfWeek])
@@ -1058,4 +1079,107 @@ model ProfileCorrectionRequest {
 
   @@index([schoolId, status, createdAt])
   @@index([schoolId, studentId])
+}
+
+model MessageThread {
+  id             String   @id @default(uuid())
+  schoolId       String
+  studentId      String
+  parentUserId   String
+  teacherUserId  String
+  subject        String
+  isLocked       Boolean  @default(false)
+  lockedByUserId String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  school   School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parent   User            @relation("ThreadParent", fields: [parentUserId], references: [id], onDelete: Cascade)
+  teacher  User            @relation("ThreadTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  messages ThreadMessage[]
+
+  @@unique([schoolId, studentId, parentUserId, teacherUserId])
+  @@index([schoolId, updatedAt])
+}
+
+model ThreadMessage {
+  id                String   @id @default(uuid())
+  schoolId          String
+  threadId          String
+  senderUserId      String
+  body              String
+  isModeratedHidden Boolean  @default(false)
+  hiddenByUserId    String?
+  createdAt         DateTime @default(now())
+
+  school School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  thread MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  sender User          @relation("MessageSender", fields: [senderUserId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, threadId, createdAt])
+}
+
+model PtmEvent {
+  id              String   @id @default(uuid())
+  schoolId        String
+  academicYearId  String
+  title           String
+  date            DateTime @db.Date
+  startTime       String
+  endTime         String
+  slotDurationMin Int      @default(15)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  school       School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  slots        PtmSlot[]
+
+  @@index([schoolId, date])
+}
+
+model PtmSlot {
+  id               String        @id @default(uuid())
+  schoolId         String
+  ptmEventId       String
+  teacherUserId    String
+  startTime        String
+  endTime          String
+  status           PtmSlotStatus @default(OPEN)
+  studentId        String?
+  bookedByParentId String?
+  parentNote       String?
+  bookedAt         DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  ptmEvent PtmEvent @relation(fields: [ptmEventId], references: [id], onDelete: Cascade)
+  teacher  User     @relation("PtmTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  student  Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  parent   User?    @relation("PtmParent", fields: [bookedByParentId], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, ptmEventId, teacherUserId, startTime])
+  @@index([schoolId, ptmEventId, status])
+}
+
+model TimetableSubstitution {
+  id                  String   @id @default(uuid())
+  schoolId            String
+  timetableSlotId     String
+  date                DateTime @db.Date
+  substituteTeacherId String
+  reason              String?
+  assignedByUserId    String
+  createdAt           DateTime @default(now())
+
+  school            School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  timetableSlot     TimetableSlot @relation(fields: [timetableSlotId], references: [id], onDelete: Cascade)
+  substituteTeacher User          @relation("SubstituteTeacher", fields: [substituteTeacherId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, timetableSlotId, date])
+  @@index([schoolId, date])
+  @@index([schoolId, substituteTeacherId, date])
 }

@@ -86,3 +86,4 @@ flowchart LR
 - [Phase 7 — Notices, Emergency Broadcast, Role Dashboards & Excel/PDF Exports](./phases/phase-7-notices-dashboards-exports.md) ✅ Complete
 - [Phase 8 — Security Hardening, E2E Suite, Backup/Restore Drill & Production Deployment](./phases/phase-8-hardening-deployment.md) ✅ Complete
 - [Phase 9 (Release 2A) — Promotions, Certificates/ID Cards, Student Leaves & Profile Corrections](./phases/phase-9-release2a-promotions-certificates-leaves.md) ✅ Complete
+- [Phase 10 (Release 2B) — Moderated Messaging, PTM Booking, Public Admission Enquiries & Substitutions](./phases/phase-10-release2b-messaging-ptm-enquiries-substitutions.md) ✅ Complete

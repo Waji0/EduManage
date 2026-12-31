@@ -5,15 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  CreateSubstitutionInput,
   CreateTimetableSlotInput,
   DayOfWeek,
   TimetableClashDetail,
   TimetableSlotDto,
+  TimetableSubstitutionDto,
 } from '@edumanage/shared';
 import type { AuthenticatedUser } from '../../common/types/authenticated-user.type.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const DAY_ORDER: Record<DayOfWeek, number> = {
   MONDAY: 1,
@@ -37,6 +40,7 @@ export class TimetableService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private mapSlot(slot: SlotWithRelations): TimetableSlotDto {
@@ -263,5 +267,198 @@ export class TimetableService {
     return this.listSlots(schoolId, {
       classSectionId: enrollment.classSectionId,
     });
+  }
+
+  // --- Phase 10: Timetable Teacher Substitutions (FR-TT-02) ---
+  async createSubstitution(
+    actor: AuthenticatedUser,
+    input: CreateSubstitutionInput,
+  ): Promise<TimetableSubstitutionDto> {
+    const db = this.prisma.forSchool(actor.schoolId);
+    const slot = await db.timetableSlot.findFirst({
+      where: { id: input.timetableSlotId },
+      include: {
+        classSection: { select: { gradeName: true, sectionName: true } },
+        subject: { select: { name: true } },
+        teacher: { select: { id: true, fullName: true } },
+      },
+    });
+    if (!slot) {
+      throw new NotFoundException('Timetable slot not found');
+    }
+
+    const subTeacher = await db.user.findFirst({
+      where: {
+        id: input.substituteTeacherId,
+        role: 'TEACHER',
+        isActive: true,
+      },
+      select: { id: true, fullName: true, phone: true, email: true },
+    });
+    if (!subTeacher) {
+      throw new NotFoundException('Substitute teacher not found');
+    }
+    if (subTeacher.id === slot.teacherUserId) {
+      throw new BadRequestException(
+        'Substitute teacher must differ from the regular teacher',
+      );
+    }
+
+    // 1. Check if substitute teacher already has a regular class overlapping this weekday & time
+    const regularClashes = await db.timetableSlot.findMany({
+      where: {
+        academicYearId: slot.academicYearId,
+        teacherUserId: subTeacher.id,
+        dayOfWeek: slot.dayOfWeek,
+        startTime: { lt: slot.endTime },
+        endTime: { gt: slot.startTime },
+      },
+    });
+    if (regularClashes.length > 0) {
+      throw new ConflictException(
+        `Substitute teacher ${subTeacher.fullName} already has a regular class during ${slot.startTime}–${slot.endTime}`,
+      );
+    }
+
+    // 2. Check if substitute teacher already has another substitution overlapping on that exact date
+    const targetDate = new Date(`${input.date}T00:00:00.000Z`);
+    const existingSubs = await db.timetableSubstitution.findMany({
+      where: {
+        date: targetDate,
+        substituteTeacherId: subTeacher.id,
+      },
+      include: {
+        timetableSlot: { select: { startTime: true, endTime: true } },
+      },
+    });
+    const subOverlap = existingSubs.some(
+      (s) =>
+        s.timetableSlot.startTime < slot.endTime &&
+        s.timetableSlot.endTime > slot.startTime,
+    );
+    if (subOverlap) {
+      throw new ConflictException(
+        `Substitute teacher ${subTeacher.fullName} is already covering another class on ${input.date} during ${slot.startTime}–${slot.endTime}`,
+      );
+    }
+
+    const created = await db.timetableSubstitution.create({
+      data: {
+        schoolId: actor.schoolId,
+        timetableSlotId: slot.id,
+        date: targetDate,
+        substituteTeacherId: subTeacher.id,
+        reason: input.reason ?? null,
+        assignedByUserId: actor.userId,
+      },
+    });
+
+    await this.auditService.record({
+      schoolId: actor.schoolId,
+      actorUserId: actor.userId,
+      actorRole: actor.role,
+      action: 'TIMETABLE_SUBSTITUTION_ASSIGNED',
+      entityType: 'TimetableSubstitution',
+      entityId: created.id,
+      after: {
+        date: input.date,
+        slotId: slot.id,
+        substituteTeacherId: subTeacher.id,
+      },
+    });
+
+    if (this.notificationsService) {
+      await this.notificationsService.queueNoticeBroadcast({
+        schoolId: actor.schoolId,
+        noticeId: created.id,
+        title: `Substitution Assigned (${input.date})`,
+        body: `You are assigned to cover ${slot.classSection.gradeName}-${slot.classSection.sectionName} (${slot.subject.name}) from ${slot.startTime} to ${slot.endTime}.`,
+        priority: 'HIGH',
+        recipients: [
+          {
+            id: subTeacher.id,
+            phone: subTeacher.phone,
+            email: subTeacher.email,
+          },
+        ],
+      });
+    }
+
+    return {
+      id: created.id,
+      timetableSlotId: slot.id,
+      date: input.date,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      className: `${slot.classSection.gradeName} - ${slot.classSection.sectionName}`,
+      subjectName: slot.subject.name,
+      originalTeacherName: slot.teacher.fullName,
+      substituteTeacherId: subTeacher.id,
+      substituteTeacherName: subTeacher.fullName,
+      reason: created.reason,
+    };
+  }
+
+  async listSubstitutions(
+    actor: AuthenticatedUser,
+    date?: string,
+  ): Promise<TimetableSubstitutionDto[]> {
+    const db = this.prisma.forSchool(actor.schoolId);
+    const where: Prisma.TimetableSubstitutionWhereInput = {
+      ...(date ? { date: new Date(`${date}T00:00:00.000Z`) } : {}),
+      ...(actor.role === 'TEACHER'
+        ? {
+            OR: [
+              { substituteTeacherId: actor.userId },
+              { timetableSlot: { teacherUserId: actor.userId } },
+            ],
+          }
+        : {}),
+    };
+
+    const subs = await db.timetableSubstitution.findMany({
+      where,
+      include: {
+        substituteTeacher: { select: { id: true, fullName: true } },
+        timetableSlot: {
+          include: {
+            classSection: { select: { gradeName: true, sectionName: true } },
+            subject: { select: { name: true } },
+            teacher: { select: { fullName: true } },
+          },
+        },
+      },
+      orderBy: [{ date: 'desc' }],
+      take: 100,
+    });
+
+    return subs.map((s) => ({
+      id: s.id,
+      timetableSlotId: s.timetableSlotId,
+      date: s.date.toISOString().slice(0, 10),
+      startTime: s.timetableSlot.startTime,
+      endTime: s.timetableSlot.endTime,
+      className: `${s.timetableSlot.classSection.gradeName} - ${s.timetableSlot.classSection.sectionName}`,
+      subjectName: s.timetableSlot.subject.name,
+      originalTeacherName: s.timetableSlot.teacher.fullName,
+      substituteTeacherId: s.substituteTeacher.id,
+      substituteTeacherName: s.substituteTeacher.fullName,
+      reason: s.reason,
+    }));
+  }
+
+  async deleteSubstitution(
+    actor: AuthenticatedUser,
+    id: string,
+  ): Promise<{ deleted: true }> {
+    const db = this.prisma.forSchool(actor.schoolId);
+    const existing = await db.timetableSubstitution.findFirst({
+      where: { id },
+    });
+    if (!existing) {
+      throw new NotFoundException('Substitution not found');
+    }
+    await db.timetableSubstitution.delete({ where: { id } });
+    return { deleted: true };
   }
 }

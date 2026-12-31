@@ -9,13 +9,16 @@ import type {
   MarkAttendanceResultDto,
   MarkSheetDto,
   MarkStatus,
+  MessageThreadDto,
   MonthlyAttendanceReportDto,
   NoticeDto,
   StudentLeaveDto,
   StudentRecordDto,
   SubjectDto,
   TeacherAssignmentDto,
+  ThreadMessageDto,
   TimetableSlotDto,
+  TimetableSubstitutionDto,
 } from '@edumanage/shared';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -90,6 +93,11 @@ export default function TeacherDashboardPage() {
   const [hwFile, setHwFile] = useState<File | null>(null);
   const [notices, setNotices] = useState<NoticeDto[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<StudentLeaveDto[]>([]);
+  const [threads, setThreads] = useState<MessageThreadDto[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>('');
+  const [threadMessages, setThreadMessages] = useState<ThreadMessageDto[]>([]);
+  const [replyBody, setReplyBody] = useState('');
+  const [substitutions, setSubstitutions] = useState<TimetableSubstitutionDto[]>([]);
   const [classNoticeTitle, setClassNoticeTitle] = useState('');
   const [classNoticeBody, setClassNoticeBody] = useState('');
 
@@ -112,8 +120,10 @@ export default function TeacherDashboardPage() {
       apiFetch<ExamPaperDto[]>('/exams/papers'),
       apiFetch<NoticeDto[]>('/notices'),
       apiFetch<StudentLeaveDto[]>('/leaves'),
+      apiFetch<MessageThreadDto[]>('/messaging/threads'),
+      apiFetch<TimetableSubstitutionDto[]>('/timetable/substitutions'),
     ])
-      .then(([ta, stu, sched, subs, hw, papers, nots, lvs]) => {
+      .then(([ta, stu, sched, subs, hw, papers, nots, lvs, ths, tsubs]) => {
         if (!active) return;
         setAssignments(ta);
         setStudents(stu);
@@ -123,6 +133,8 @@ export default function TeacherDashboardPage() {
         setExamPapers(papers);
         setNotices(nots);
         setLeaveRequests(lvs);
+        setThreads(ths);
+        setSubstitutions(tsubs);
         if (papers[0]) setSelectedPaperId((prev) => prev || papers[0].id);
         if (subs[0]) setHwSubjectId((prev) => prev || subs[0].id);
         const firstHomeroom =
@@ -402,6 +414,9 @@ export default function TeacherDashboardPage() {
           <TabsTrigger value="leaves">
             Leave Requests (
             {leaveRequests.filter((l) => l.status === 'PENDING').length})
+          </TabsTrigger>
+          <TabsTrigger value="messages">
+            Messages &amp; Substitutions ({threads.length})
           </TabsTrigger>
           <TabsTrigger value="roster">Class Roster</TabsTrigger>
         </TabsList>
@@ -1138,6 +1153,115 @@ export default function TeacherDashboardPage() {
                         </>
                       )}
                     </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB: PARENT-TEACHER MESSAGES & SUBSTITUTIONS */}
+        <TabsContent value="messages" className="space-y-4 pt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Parent–Teacher Message Threads ({threads.length})</CardTitle>
+              <CardDescription>
+                Select a conversation to view history and reply.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {threads.map((th) => (
+                  <Button
+                    key={th.id}
+                    size="sm"
+                    variant={activeThreadId === th.id ? 'default' : 'outline'}
+                    onClick={async () => {
+                      setActiveThreadId(th.id);
+                      try {
+                        setThreadMessages(
+                          await apiFetch<ThreadMessageDto[]>(
+                            `/messaging/threads/${th.id}/messages`,
+                          ),
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to load messages',
+                        );
+                      }
+                    }}
+                  >
+                    {th.parentName} ({th.studentName})
+                  </Button>
+                ))}
+              </div>
+              {activeThreadId && (
+                <div className="space-y-2 rounded-md border p-3">
+                  {threadMessages.map((m) => (
+                    <div key={m.id} className="text-xs">
+                      <strong>{m.senderName}:</strong> {m.body}
+                    </div>
+                  ))}
+                  <form
+                    className="flex gap-2 pt-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!replyBody.trim()) return;
+                      try {
+                        await apiFetch(
+                          `/messaging/threads/${activeThreadId}/messages`,
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({ body: replyBody }),
+                          },
+                        );
+                        setReplyBody('');
+                        setThreadMessages(
+                          await apiFetch<ThreadMessageDto[]>(
+                            `/messaging/threads/${activeThreadId}/messages`,
+                          ),
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Failed to send reply',
+                        );
+                      }
+                    }}
+                  >
+                    <Input
+                      placeholder="Write a reply..."
+                      value={replyBody}
+                      onChange={(e) => setReplyBody(e.target.value)}
+                      required
+                    />
+                    <Button size="sm" type="submit">
+                      Send
+                    </Button>
+                  </form>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>My Substitution Duties ({substitutions.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              {substitutions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No substitution duties assigned.
+                </p>
+              ) : (
+                substitutions.map((s) => (
+                  <div key={s.id} className="rounded border p-2">
+                    <strong>{s.date}</strong> {s.startTime}–{s.endTime} ·{' '}
+                    {s.className} ({s.subjectName}) — Cover:{' '}
+                    {s.substituteTeacherName}
                   </div>
                 ))
               )}

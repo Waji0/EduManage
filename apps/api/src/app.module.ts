@@ -15,10 +15,13 @@ import { FeesModule } from './modules/fees/fees.module.js';
 import { GuardianshipsModule } from './modules/guardianships/guardianships.module.js';
 import { HomeworkModule } from './modules/homework/homework.module.js';
 import { LeavesModule } from './modules/leaves/leaves.module.js';
+import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { NoticesModule } from './modules/notices/notices.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { ProfileCorrectionsModule } from './modules/profile-corrections/profile-corrections.module.js';
 import { PromotionsModule } from './modules/promotions/promotions.module.js';
+import { PtmModule } from './modules/ptm/ptm.module.js';
+import { PublicAdmissionsModule } from './modules/public-admissions/public-admissions.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { SchoolSetupModule } from './modules/school-setup/school-setup.module.js';
 import { SisModule } from './modules/sis/sis.module.js';
@@ -56,6 +59,9 @@ import { RedisModule } from './redis/redis.module.js';
     CertificatesModule,
     LeavesModule,
     ProfileCorrectionsModule,
+    MessagingModule,
+    PtmModule,
+    PublicAdmissionsModule,
   ],
   controllers: [AppController],
   providers: [

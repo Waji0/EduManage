@@ -10,7 +10,9 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  CreateSubstitutionSchema,
   CreateTimetableSlotSchema,
+  type CreateSubstitutionInput,
   type CreateTimetableSlotInput,
 } from '@edumanage/shared';
 import { CurrentUser } from '../../common/decorators/current-user.decorator.js';
@@ -82,5 +84,36 @@ export class TimetableController {
     @Param('studentId') studentId: string,
   ) {
     return this.timetableService.getStudentTimetable(user.schoolId, studentId);
+  }
+
+  @Post('substitutions')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Assign a clash-checked substitute teacher for a timetable slot (Admin only)' })
+  createSubstitution(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(CreateSubstitutionSchema))
+    body: CreateSubstitutionInput,
+  ) {
+    return this.timetableService.createSubstitution(user, body);
+  }
+
+  @Get('substitutions')
+  @Roles('ADMIN', 'TEACHER')
+  @ApiOperation({ summary: 'List timetable substitutions (optionally filtered by date)' })
+  listSubstitutions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('date') date?: string,
+  ) {
+    return this.timetableService.listSubstitutions(user, date);
+  }
+
+  @Delete('substitutions/:id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Delete a timetable substitution (Admin only)' })
+  deleteSubstitution(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.timetableService.deleteSubstitution(user, id);
   }
 }

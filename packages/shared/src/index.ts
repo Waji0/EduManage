@@ -1366,6 +1366,159 @@ export interface ProfileCorrectionDto {
   createdAt: string;
 }
 
+/**
+ * Phase 10 (Release 2B): Messaging, PTM Booking, Public Enquiries & Substitutions
+ */
+export const StartMessageThreadSchema = z.object({
+  studentId: z.string().uuid(),
+  teacherUserId: z.string().uuid().optional(),
+  parentUserId: z.string().uuid().optional(),
+  subject: z.string().trim().min(2).max(160),
+  initialMessage: z.string().trim().min(1).max(2000),
+});
+export type StartMessageThreadInput = z.infer<typeof StartMessageThreadSchema>;
+
+export const SendMessageSchema = z.object({
+  body: z.string().trim().min(1).max(2000),
+});
+export type SendMessageInput = z.infer<typeof SendMessageSchema>;
+
+export const LockThreadSchema = z.object({
+  isLocked: z.boolean(),
+});
+export type LockThreadInput = z.infer<typeof LockThreadSchema>;
+
+export interface MessageThreadDto {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  parentId: string;
+  parentName: string;
+  teacherId: string;
+  teacherName: string;
+  subject: string;
+  isLocked: boolean;
+  messageCount: number;
+  lastMessageAt: string;
+}
+
+export interface ThreadMessageDto {
+  id: string;
+  threadId: string;
+  senderUserId: string;
+  senderName: string;
+  senderRole: Role;
+  body: string;
+  isModeratedHidden: boolean;
+  createdAt: string;
+}
+
+export const PtmSlotStatusSchema = z.enum(['OPEN', 'BOOKED', 'CANCELLED']);
+export type PtmSlotStatus = z.infer<typeof PtmSlotStatusSchema>;
+
+export const CreatePtmEventSchema = z
+  .object({
+    academicYearId: z.string().uuid(),
+    title: z.string().trim().min(3).max(140),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format'),
+    endTime: z.string().regex(/^\d{2}:\d{2}$/, 'Use HH:MM format'),
+    slotDurationMin: z.coerce.number().int().min(5).max(60).default(15),
+    teacherUserIds: z.array(z.string().uuid()).optional(),
+  })
+  .refine((d) => d.endTime > d.startTime, {
+    message: 'endTime must be after startTime',
+    path: ['endTime'],
+  });
+export type CreatePtmEventInput = z.infer<typeof CreatePtmEventSchema>;
+
+export const BookPtmSlotSchema = z.object({
+  studentId: z.string().uuid(),
+  parentNote: z.string().trim().max(300).optional().nullable(),
+});
+export type BookPtmSlotInput = z.infer<typeof BookPtmSlotSchema>;
+
+export interface PtmEventDto {
+  id: string;
+  academicYearId: string;
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  slotDurationMin: number;
+  isActive: boolean;
+  totalSlots: number;
+  bookedSlots: number;
+}
+
+export interface PtmSlotDto {
+  id: string;
+  ptmEventId: string;
+  teacherUserId: string;
+  teacherName: string;
+  startTime: string;
+  endTime: string;
+  status: PtmSlotStatus;
+  studentId: string | null;
+  studentName: string | null;
+  bookedByParentId: string | null;
+  parentName: string | null;
+  parentNote: string | null;
+}
+
+export const PublicEnquirySchema = z.object({
+  schoolCode: z.string().trim().min(2).max(40),
+  applicantName: z.string().trim().min(2).max(120),
+  dateOfBirth: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER']).optional().nullable(),
+  guardianName: z.string().trim().min(2).max(120),
+  guardianPhone: z
+    .string()
+    .regex(/^\+92\d{10}$/, 'Use Pakistan format +92XXXXXXXXXX'),
+  guardianRelation: z.string().trim().min(2).max(40).default('FATHER'),
+  targetClassSectionId: z.string().uuid().optional().nullable(),
+  previousSchool: z.string().trim().max(160).optional().nullable(),
+  notes: z.string().trim().max(1000).optional().nullable(),
+});
+export type PublicEnquiryInput = z.infer<typeof PublicEnquirySchema>;
+
+export interface PublicSchoolInfoDto {
+  code: string;
+  name: string;
+  motto: string | null;
+  address: string | null;
+  phone: string | null;
+  activeAcademicYear: string | null;
+  classSections: Array<{ id: string; gradeName: string; sectionName: string }>;
+}
+
+export const CreateSubstitutionSchema = z.object({
+  timetableSlotId: z.string().uuid(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format'),
+  substituteTeacherId: z.string().uuid(),
+  reason: z.string().trim().max(240).optional().nullable(),
+});
+export type CreateSubstitutionInput = z.infer<typeof CreateSubstitutionSchema>;
+
+export interface TimetableSubstitutionDto {
+  id: string;
+  timetableSlotId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  className: string;
+  subjectName: string;
+  originalTeacherName: string;
+  substituteTeacherId: string;
+  substituteTeacherName: string;
+  reason: string | null;
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   data: T;

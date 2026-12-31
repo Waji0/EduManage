@@ -39,6 +39,11 @@ const TENANT_MODELS = new Set([
   'StudentCertificate',
   'StudentLeaveRequest',
   'ProfileCorrectionRequest',
+  'MessageThread',
+  'ThreadMessage',
+  'PtmEvent',
+  'PtmSlot',
+  'TimetableSubstitution',
 ]);
 
 const READ_AND_MUTATE_WHERE_OPS = new Set([
